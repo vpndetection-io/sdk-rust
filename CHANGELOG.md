@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 6.8.0 - 2026-11-29
+
+### Features
+
+- Read an answer without is_vpn: a free key past the day's full answers gets none ([`774e4d2`](https://github.com/vpndetection-io/sdk-rust/commit/774e4d27efc5e401d6923c1aad457d33654f03e1))
+
 ## 6.7.1 - 2026-11-28
 
 ### Fixes
