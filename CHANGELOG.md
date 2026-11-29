@@ -2,6 +2,14 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.0.0 - 2026-11-29
+
+### Breaking changes
+
+- Raise quota_exceeded on an answer with cap_reached true ([`fc31c5e`](https://github.com/vpndetection-io/sdk-rust/commit/fc31c5ef4644d64aa5520b431cf1b05b2e129c20))
+- Middleware: a capped lookup is a failed lookup, logged as an error once a minute ([`3aa0c17`](https://github.com/vpndetection-io/sdk-rust/commit/3aa0c17d6ced9cfef55fd55e435b940d8bb4cf54))
+- Re-pin the spec to 2026.11.29: no trial_expired, no vpn.method, is_vpn and asn.type are options ([`4f569e1`](https://github.com/vpndetection-io/sdk-rust/commit/4f569e12af91b54e0fac21cd9317b426f92f40c4))
+
 ## 6.8.0 - 2026-11-29
 
 ### Features
