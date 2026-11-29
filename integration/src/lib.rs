@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use recorder::{Fact, Recorder};
 use serde_json::Value;
-use vpndetection::{Client, Lookup};
+use vpndetection::{Client, ErrorKind, Lookup};
 
 /// The deployment these tests run against, reached through the client's own
 /// base-URL option, which is what makes that option worth testing.
@@ -31,9 +31,9 @@ const RUNG_COUNT: usize = 5;
 /// more than no key; every paid plan answers the same fields, so a higher paid
 /// tier only keeps what the one under it serves. The free rung's key is on the
 /// free plan: its answer has every field for its organization's first lookups of
-/// the UTC day and the basics after, whose `trial_expired` is true and which
-/// leave out `is_vpn` too, so it promises nothing and is never the rung a later
-/// one is compared against.
+/// the UTC day and the basics after, whose `cap_reached` is true, which raise
+/// `quota_exceeded` and leave out `is_vpn` too, so it promises nothing and is
+/// never the rung a later one is compared against.
 ///
 /// Field COUNTS are deliberately absent. Pinning "starter answers seven fields"
 /// turns a pricing change into a red SDK build; the relation between the tiers
@@ -117,7 +117,10 @@ static ANSWERS: [tokio::sync::OnceCell<Answer>; RUNG_COUNT] =
 pub struct Answer {
     pub tier: &'static str,
     pub widens: bool,
+    /// The answer. A capped one is read off the `quota_exceeded` its lookup
+    /// raised, and `raised` says so.
     pub result: Lookup,
+    pub raised: bool,
     /// The answer as it came off the wire. The client keeps the decoded result;
     /// a field the pinned spec does not model is only visible here.
     pub wire: BTreeMap<String, Value>,
@@ -125,11 +128,11 @@ pub struct Answer {
 }
 
 impl Answer {
-    /// A free key's answer past its organization's full answers for the day:
-    /// the basics, marked `trial_expired`. Only then does a paid member, or
-    /// `is_vpn`, read absent from a key's answer that a lower rung serves.
-    pub fn day_spent(&self) -> bool {
-        self.wire.get("trial_expired").and_then(Value::as_bool) == Some(true)
+    /// A key's answer past its organization's allowance: the basics, marked
+    /// `cap_reached`. Only then does a paid member, or `is_vpn`, read absent
+    /// from a key's answer that a lower rung serves.
+    pub fn capped(&self) -> bool {
+        self.wire.get("cap_reached").and_then(Value::as_bool) == Some(true)
     }
 }
 
@@ -140,10 +143,19 @@ pub async fn answer_for(rung: &'static Rung) -> &'static Answer {
 
 async fn look_up(rung: &'static Rung) -> Answer {
     let (client, recorder) = client_for(rung).await;
-    let result = client
-        .lookup(PROBE)
-        .await
-        .unwrap_or_else(|err| panic!("{}: lookup({PROBE}): {err}", rung.tier));
+    // A key past its organization's allowance is answered with the basics, and
+    // the lookup raises quota_exceeded carrying them: that answer is what is read.
+    let (result, raised) = match client.lookup(PROBE).await {
+        Ok(result) => (result, false),
+        Err(err) if err.kind() == ErrorKind::QuotaExceeded && err.result().is_some() => {
+            let result = err.result().expect("a capped answer").clone();
+            assert_eq!(result.cap_reached, Some(true), "{}: the raised answer's flag", rung.tier);
+            assert!(!err.retryable(), "{}: a capped answer is never retried", rung.tier);
+            assert_eq!(err.status(), Some(200), "{}: a capped answer's status", rung.tier);
+            (result, true)
+        }
+        Err(err) => panic!("{}: lookup({PROBE}): {err}", rung.tier),
+    };
 
     let wire = recorder
         .json_body(&format!("/{PROBE}"))
@@ -157,7 +169,7 @@ async fn look_up(rung: &'static Rung) -> Answer {
     if rung.secret.is_some() {
         assert!(recorder.carried_key(), "{}: the key never reached the wire", rung.tier);
     }
-    Answer { tier: rung.tier, widens: rung.widens, result, wire, facts: recorder.facts() }
+    Answer { tier: rung.tier, widens: rung.widens, result, raised, wire, facts: recorder.facts() }
 }
 
 /// A client of this tier, and the recorder standing in front of it. A client per
@@ -180,7 +192,7 @@ pub const MEMBERS: [(&str, Detail); 15] = [
         "vpn",
         Detail {
             required: &["provider", "provider_name", "last_seen"],
-            optional: &["confidence", "method"],
+            optional: &["confidence"],
         },
     ),
     ("hosting", Detail { required: CLASS_KEYS, optional: &[] }),
@@ -365,19 +377,18 @@ pub fn assert_served_by_tier(answer: &Answer) {
 pub fn assert_shape(answer: &Answer) {
     let tier = answer.tier;
     assert!(answer.wire.get("ip").is_some_and(Value::is_string), "{tier}: ip is not a string");
-    // `is_vpn` is on every answer but a free key's past its organization's full
-    // answers for the day, whose `trial_expired` is true. The client holds it a
-    // `bool`, so an absent one reads `false`: "not in this answer".
+    // `is_vpn` is on every answer but a key's past its organization's allowance,
+    // whose `cap_reached` is true. The client reads an absent one `None`.
     match answer.wire.get("is_vpn") {
         Some(served) => {
             let served = served
                 .as_bool()
                 .unwrap_or_else(|| panic!("{tier}: is_vpn must be a boolean: {served}"));
-            assert_eq!(answer.result.is_vpn, served, "{tier}: is_vpn disagrees with the wire");
+            assert_eq!(answer.result.is_vpn, Some(served), "{tier}: is_vpn disagrees with the wire");
         }
         None => {
-            assert!(answer.day_spent(), "{tier}: is_vpn is absent, and trial_expired is not true");
-            assert!(!answer.result.is_vpn, "{tier}: an absent is_vpn reads false");
+            assert!(answer.capped(), "{tier}: is_vpn is absent, and cap_reached is not true");
+            assert_eq!(answer.result.is_vpn, None, "{tier}: an absent is_vpn reads absent");
         }
     }
 
@@ -412,13 +423,13 @@ pub fn assert_shape(answer: &Answer) {
         }
     }
     // The AS's `type` is a paid plan's, so an answer carries it or does not: the
-    // client holds a served one as served and a missing one empty.
+    // client reads a served one as served and a missing one `None`.
     if let Some(asn) = answer.wire.get("asn") {
         let served = asn.get("type").map(|kind| {
             kind.as_str().unwrap_or_else(|| panic!("{tier}: asn.type must be a string: {kind}"))
         });
-        let held = answer.result.asn.as_deref().map(|asn| asn.r#type.as_str());
-        assert_eq!(held, Some(served.unwrap_or("")), "{tier}: asn.type is read as the wire has it");
+        let held = answer.result.asn.as_deref().map(|asn| asn.r#type.as_deref());
+        assert_eq!(held, Some(served), "{tier}: asn.type is read as the wire has it");
     }
     if let Some(hostname) = answer.wire.get("hostname") {
         assert!(hostname.is_string(), "{tier}: hostname must be a string: {hostname}");

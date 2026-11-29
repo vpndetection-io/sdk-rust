@@ -50,19 +50,19 @@ async fn each_tier_serves_a_superset_of_the_tier_below() {
     let mut sets = Vec::new();
     for rung in observable() {
         let answer = answer_for(rung).await;
-        // trial_expired marks a free key's answers, and no other: it is not a
+        // cap_reached marks an answer to a key, and no keyless one: it is not a
         // field a tier serves.
         let fields: BTreeSet<String> =
-            answer.wire.keys().filter(|field| *field != "trial_expired").cloned().collect();
+            answer.wire.keys().filter(|field| *field != "cap_reached").cloned().collect();
         println!("{}: {} fields", answer.tier, fields.len());
-        sets.push((answer.tier, answer.widens, answer.day_spent(), fields));
+        sets.push((answer.tier, answer.widens, answer.capped(), fields));
     }
 
     for (tier, widens, spent, fields) in &sets {
         if let Some(lower) = below {
             for field in lower {
-                // The basics a free key gets past the day's full answers leave
-                // out is_vpn, which a keyless answer carries.
+                // The basics a capped key gets leave out is_vpn, which a keyless
+                // answer carries.
                 if *spent && field == "is_vpn" {
                     continue;
                 }
@@ -89,26 +89,32 @@ async fn each_tier_serves_a_superset_of_the_tier_below() {
 }
 
 #[tokio::test]
-async fn a_free_plan_keys_answer_is_every_field_or_the_basics_and_says_which() {
+async fn a_free_plan_keys_answer_is_every_field_or_a_raised_quota_exceeded_with_the_basics() {
     skip_unless!(RUNGS[1].skip_reason());
-    let wire = &answer_for(&RUNGS[1]).await.wire;
+    let answer = answer_for(&RUNGS[1]).await;
+    let wire = &answer.wire;
 
-    let expired = wire
-        .get("trial_expired")
+    let capped = wire
+        .get("cap_reached")
         .and_then(|value| value.as_bool())
-        .expect("a free-plan key answers trial_expired");
+        .expect("a free-plan key answers cap_reached");
     // Answered in full for the organization's first lookups of the UTC day, and
-    // with the basics after: which half a run sees depends on the day's lookups.
+    // with the basics after, which raises: which half a run sees depends on the
+    // day's lookups.
+    assert_eq!(answer.capped(), capped);
     assert_eq!(
         wire.contains_key("is_hosting"),
-        !expired,
+        !capped,
         "is_hosting is served exactly while the day's full answers last"
     );
     assert_eq!(
         wire.contains_key("is_vpn"),
-        !expired,
+        !capped,
         "is_vpn is left out exactly when the day's full answers are used up"
     );
+    assert_eq!(answer.result.cap_reached, Some(capped), "the result carries cap_reached");
+    assert_eq!(answer.result.is_vpn.is_some(), !capped, "an absent is_vpn reads absent");
+    assert_eq!(answer.raised, capped, "the lookup raises exactly when the answer is capped");
 }
 
 #[tokio::test]
@@ -135,17 +141,16 @@ async fn a_free_plan_keys_batch_of_one_is_answered() {
 
     let answers = client.lookup_batch([PROBE], BatchOptions::new()).await;
 
-    assert!(
-        answers[PROBE].is_ok(),
-        "a free-plan key's batch of one failed: {:?}",
-        answers[PROBE].as_ref().err()
-    );
-    // Read off the wire, since the crate this suite resolves may predate the member.
+    // Past the day's full answers the entry is the raised quota_exceeded.
+    match &answers[PROBE] {
+        Ok(served) => assert_eq!(served.cap_reached, Some(false)),
+        Err(err) => {
+            assert_eq!(err.kind(), ErrorKind::QuotaExceeded, "a free-plan key's batch of one: {err}");
+            assert_eq!(err.result().and_then(|result| result.cap_reached), Some(true));
+        }
+    }
     let served = recorder.json_body("/batch").expect("the batch's answer was captured");
-    assert!(
-        served["results"][PROBE]["trial_expired"].is_boolean(),
-        "the answer carries trial_expired"
-    );
+    assert!(served["results"][PROBE]["cap_reached"].is_boolean(), "the answer carries cap_reached");
 }
 
 #[tokio::test]
@@ -163,9 +168,7 @@ async fn a_field_a_higher_tier_serves_is_absent_on_a_lower_one_never_false() {
     // is reported as such.
     for answer in &answers {
         let held = client_fields(&answer.result);
-        // trial_expired has its own test, read off the wire, since the crate this
-        // suite resolves may predate the member.
-        for field in answer.wire.keys().filter(|field| *field != "trial_expired") {
+        for field in answer.wire.keys() {
             assert!(
                 held.contains(field),
                 "{}: the wire served {field} and the client dropped it (or the pinned spec does \
@@ -183,10 +186,10 @@ async fn a_field_a_higher_tier_serves_is_absent_on_a_lower_one_never_false() {
             if lower.wire.contains_key(field) {
                 continue;
             }
-            // Held a `bool`: the basics leave it out and the result reads false.
+            // The basics a capped key gets leave it out, and the result holds none.
             if field == "is_vpn" {
-                assert!(lower.day_spent(), "{}: is_vpn is absent", lower.tier);
-                assert!(!lower.result.is_vpn, "{}: an absent is_vpn reads false", lower.tier);
+                assert!(lower.capped(), "{}: is_vpn is absent", lower.tier);
+                assert_eq!(lower.result.is_vpn, None, "{}: an absent is_vpn reads absent", lower.tier);
                 continue;
             }
             assert!(
@@ -205,7 +208,7 @@ async fn a_bogon_is_answered_without_touching_the_network() {
     let result = client.lookup("10.0.0.1").await.expect("a private address");
 
     assert!(result.is_bogon, "a private address must be answered locally");
-    assert!(!result.is_vpn, "a private address cannot be VPN infrastructure");
+    assert_eq!(result.is_vpn, Some(false), "a private address cannot be VPN infrastructure");
     assert!(vpndetection::is_bogon("10.0.0.1"), "the standalone function must agree");
     assert!(recorder.facts().is_empty(), "the bogon path reached the network");
 
