@@ -21,7 +21,7 @@ Requires Rust 1.85 or newer. Everything is `async` and runs on tokio.
 **No API key needed to try.** The free plan answers each address's first lookups of the day without one, with `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname` (the reverse DNS name), country-level `location` and `asn` with the AS's country and RPKI status but without its `type`. A free API key answers your organization's first lookups each day with every field, and the basics with no cap. The Data plan answers every field on every lookup.
 
 ```rust
-use vpndetection::{Client, ErrorKind};
+use vpndetection::{Client, Error, ErrorKind};
 
 let client = Client::new()?;
 
@@ -36,19 +36,18 @@ match client.lookup("45.83.91.1").await {
             println!("{}", asn.name);               // who runs the announcing network
         }
     }
-    // The allowance is used up: the day's free lookups, or, with a key, your
-    // organization's lookups with every field. The answer then has the basics only.
-    Err(err) if err.kind() == ErrorKind::QuotaExceeded => {
-        println!("{err}");
-        if let Some(basics) = err.result() {
-            println!("{}", basics.ip);              // the basics, which the error carries
-        }
+    // With a key, your organization's lookups with every field are used: the
+    // answer has the basics only, and the call fails as Error::Capped, which holds it.
+    Err(Error::Capped { result }) => {
+        println!("{}", result.ip);                  // the basics, which the error carries
     }
+    // Without a key, the day's free lookups are used up.
+    Err(err) if err.kind() == ErrorKind::QuotaExceeded => println!("{err}"),
     Err(err) => return Err(err.into()),
 }
 ```
 
-An answer with the basics only never reads as a full one: a key past its organization's allowance (a free key's full lookups for the UTC day, a paid key's quota or overage cap) fails the call with `quota_exceeded`, whose `result()` is that answer. See [Errors](#errors).
+An answer with the basics only never reads as a full one: a key past its organization's allowance (a free key's full lookups for the UTC day, a paid key's quota or overage cap) fails the call as `Error::Capped`, of kind `QuotaExceeded`, whose `result()` is that answer. See [Errors](#errors).
 
 ### With an API key
 
@@ -236,7 +235,7 @@ match client.lookup("1.1.1.1").await {
 
 Note that `RateLimited` and `QuotaExceeded` both arrive as HTTP 429 and are not the same thing. A rate limit is when the API faces extreme traffic bursts and so retrying later works; but a spent quota needs your allowance raised or the window to roll over. The library retries rate limits for you, but not if your quota is exceeded.
 
-A `QuotaExceeded` also arrives as an answer, with status 200. A key past its organization's allowance is still answered, with the basics and `cap_reached` true: a free key's full lookups for the UTC day, a paid key's quota with overage off, or its overage cap. The call fails with `quota_exceeded`, never retried, so an integration that reads the answer cannot run on without the fields it was built on without anyone noticing. `err.result()` is the answer, with the basics, `is_vpn` and the network's `type` absent, and a batch entry's value is that error. No option turns this off: catching the error is the one way to carry on. A private address and a lookup with no key never raise it.
+A `QuotaExceeded` also arrives as an answer, with status 200. A key past its organization's allowance is still answered, with the basics and `cap_reached` true: a free key's full lookups for the UTC day, a paid key's quota with overage off, or its overage cap. The call fails as `Error::Capped { result }`, whose `kind()` is `QuotaExceeded`, never retried, so an integration that reads the answer cannot run on without the fields it was built on without anyone noticing. `result`, which `err.result()` also returns, is the answer, with the basics, `is_vpn` and the network's `type` absent, and a batch entry's value is that error. No option turns this off: catching the error is the one way to carry on. A private address and a lookup with no key never raise it.
 
 ### Database downloads
 
