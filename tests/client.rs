@@ -474,7 +474,7 @@ async fn an_answer_a_call_cannot_read_is_a_retried_server_error() {
         ),
         (
             "entries without their members",
-            r#"{"ip":"9.9.9.9","results":{"9.9.9.9":{}},"errors":{},"databases":[{}],"checksums":{},"downloads":[{}],"id":"x","format":"csvgz","apikey":{}}"#,
+            r#"{"results":{"9.9.9.9":{}},"errors":{},"databases":[{}],"checksums":{},"downloads":[{}],"id":"x","format":"csvgz","apikey":{}}"#,
         ),
     ];
     const CALLS: [(&str, &str); 10] = [
@@ -647,7 +647,7 @@ async fn an_as_without_its_country_or_rpki_status_is_a_retried_server_error() {
     }
 }
 
-/// The network's `type` is a paid plan's: an Unlimited answer carries none, and
+/// The network's `type` is a paid plan's: a free plan's answer carries none, and
 /// the `String` it has always been reads empty, from a lookup, my_ip, the cache
 /// and a batch entry alike. One that serves it reads as served.
 #[tokio::test]
@@ -738,6 +738,117 @@ async fn a_network_type_that_is_no_string_is_a_retried_server_error() {
         assert_eq!(err.kind(), ErrorKind::ServerError, "lookup_batch, {name}: {err}");
         answers.swap_remove("8.8.4.4").expect("answered").expect("the other entry");
     }
+}
+
+/// A free key past its organization's full answers for the day gets the basics:
+/// no `is_vpn`, and `trial_expired` true. The `bool` it has always been reads
+/// `false` then, from a lookup, my_ip, the cache and a batch entry alike, and an
+/// answer that serves it reads as served.
+#[tokio::test]
+async fn an_answer_without_is_vpn_reads_it_false() {
+    let basics = |ip: &str| {
+        format!(r#"{{"ip":"{ip}","is_relay":false,"is_tor":false,"trial_expired":true}}"#)
+    };
+    let stub = Stub::start([
+        ("/66.249.66.1".to_owned(), Route::ok(r#"{"ip":"66.249.66.1","is_vpn":true}"#)),
+        ("/45.83.91.1".to_owned(), Route::ok(basics("45.83.91.1"))),
+        ("/myip".to_owned(), Route::ok(basics("45.83.91.1"))),
+        ("/8.8.4.4".to_owned(), Route::ok(basics("8.8.4.4"))),
+    ])
+    .await;
+    let client = stub.client().retries(0).build().expect("build");
+
+    let served = client.lookup("66.249.66.1").await.expect("lookup");
+    assert!(served.is_vpn, "a served is_vpn reads as served");
+    let lookup = client.lookup("45.83.91.1").await.expect("an answer without is_vpn");
+    assert!(!lookup.is_vpn, "an absent is_vpn reads false");
+    assert_eq!(lookup.trial_expired, Some(true), "the rest reads as served");
+    assert_eq!(lookup.is_relay, Some(false), "the rest reads as served");
+    let myip = client.my_ip().await.expect("my_ip without is_vpn");
+    assert!(!myip.is_vpn, "my_ip reads it false");
+    let again = client.lookup("45.83.91.1").await.expect("from the cache");
+    assert!(!again.is_vpn, "a cached answer reads it false");
+    assert_eq!(stub.count(), 3, "the second lookup of an address is a cache hit");
+
+    let mut batch =
+        client.lookup_batch(["66.249.66.1", "8.8.4.4"], BatchOptions::new().concurrency(1)).await;
+    let served = batch.swap_remove("66.249.66.1").expect("answered").expect("a batch entry");
+    assert!(served.is_vpn, "a batch entry that serves it");
+    let plain = batch.swap_remove("8.8.4.4").expect("answered").expect("a batch entry");
+    assert!(!plain.is_vpn, "a batch entry without it reads false");
+    assert_eq!(plain.trial_expired, Some(true), "a batch entry's other members");
+}
+
+/// An `is_vpn` the wire does serve is read as strictly as it was when the spec
+/// required it: no null, number, string, list or object stands in for the
+/// boolean.
+#[tokio::test]
+async fn an_is_vpn_that_is_no_boolean_is_a_retried_server_error() {
+    let wrong = [
+        ("null", serde_json::Value::Null),
+        ("a number", serde_json::json!(1)),
+        ("a string", serde_json::json!("yes")),
+        ("a list", serde_json::json!([true])),
+        ("an object", serde_json::json!({})),
+    ];
+    for (name, value) in wrong {
+        let body = serde_json::json!({ "ip": "9.9.9.9", "is_vpn": value });
+        for (call, path) in [("lookup", "/9.9.9.9"), ("my_ip", "/myip")] {
+            let stub = Stub::start([]).await;
+            stub.sequence(path, [Route::ok(body.to_string()), Route::ok(body.to_string())]);
+            let client = stub.client().no_cache().retries(1).build().expect("build");
+            let outcome = match call {
+                "lookup" => client.lookup("9.9.9.9").await,
+                _ => client.my_ip().await,
+            };
+            let Err(err) = outcome else { panic!("{call}, {name}: read as an answer") };
+            assert_eq!(err.kind(), ErrorKind::ServerError, "{call}, {name}: {err}");
+            assert_eq!(err.status(), Some(200), "{call}, {name}: the status");
+            assert_eq!(stub.count(), 2, "{call}, {name}: retried like an outage");
+        }
+
+        let stub = Stub::start([]).await;
+        let results = serde_json::json!({ "9.9.9.9": body, "8.8.4.4": {"ip": "8.8.4.4"} });
+        let entries = serde_json::json!({ "results": results, "errors": {} });
+        stub.sequence("/batch", [Route::ok(entries.to_string())]);
+        let client = stub.client().retries(0).build().expect("build");
+        let mut answers = client.lookup_batch(["9.9.9.9", "8.8.4.4"], BatchOptions::new()).await;
+        let Err(err) = answers.swap_remove("9.9.9.9").expect("answered") else {
+            panic!("lookup_batch, {name}: read as an answer")
+        };
+        assert_eq!(err.kind(), ErrorKind::ServerError, "lookup_batch, {name}: {err}");
+        answers.swap_remove("8.8.4.4").expect("answered").expect("the other entry");
+    }
+}
+
+/// A 429 without `Retry-After` is a lookup with no key past its address's
+/// allowance for the day: sent once however many retries are allowed, and the
+/// API's message reaches the caller as `quota_exceeded`. A batch is refused
+/// whole, so every address carries that error.
+#[tokio::test]
+async fn a_keyless_lookup_past_its_days_allowance_is_sent_once() {
+    const SPENT: &str = "lookups without an API key are used up for today; a free key answers on: https://app.vpndetection.io/auth/signup";
+    let body = serde_json::json!({ "error": SPENT }).to_string();
+
+    let stub = Stub::start([("/9.9.9.9".to_owned(), Route::json(429, body.clone()))]).await;
+    let client = stub.client().no_cache().retries(5).build().expect("build");
+    let err = client.lookup("9.9.9.9").await.expect_err("a spent allowance");
+    assert_eq!(err.kind(), ErrorKind::QuotaExceeded, "{err}");
+    assert!(!err.retryable(), "a spent allowance is never worth another attempt");
+    assert!(err.message().contains(SPENT), "the API's message reaches the caller: {err}");
+    assert_eq!(stub.count(), 1, "the lookup was sent more than once");
+
+    let stub = Stub::start([]).await;
+    stub.sequence("/batch", [Route::json(429, body.clone()), Route::json(429, body)]);
+    let client = stub.client().no_cache().retries(5).build().expect("build");
+    let answers = client.lookup_batch(["9.9.9.9", "8.8.4.4"], BatchOptions::new()).await;
+    assert_eq!(answers.len(), 2, "every address is answered");
+    for (ip, answer) in answers {
+        let err = answer.expect_err(&ip);
+        assert_eq!(err.kind(), ErrorKind::QuotaExceeded, "{ip}: {err}");
+        assert!(err.message().contains(SPENT), "{ip}: the API's message is kept: {err}");
+    }
+    assert_eq!(stub.count(), 1, "the batch was sent more than once");
 }
 
 /// A date member is read only in the form its `format` names, on a day and at

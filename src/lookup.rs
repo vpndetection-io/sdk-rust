@@ -13,10 +13,12 @@ use crate::models::LookupResponse;
 /// This is the single most important semantic in the library, and it is why
 /// every tier-gated flag is an `Option<bool>` rather than a `bool`.
 ///
-/// One member is the exception, kept a `String` for the type it has always had:
-/// the network's `asn.type`. It is a paid plan's or the trial's, and an answer
-/// that leaves it out, Unlimited's, reads `""`. The next major makes it an
-/// `Option<String>`.
+/// Two members are the exception, kept the types they have always had. The
+/// network's `asn.type` is a paid plan's, and an answer that leaves it out reads
+/// `""`. `is_vpn` is left out of a free key's answer past its organization's full
+/// answers for the day, whose `trial_expired` is true, and reads `false` then:
+/// "not in this answer", never "not a VPN". The next major makes them an
+/// `Option<String>` and an `Option<bool>`.
 ///
 /// A detail object that is present but empty means the flag above it is false,
 /// as does an empty `web` list.
@@ -33,7 +35,8 @@ pub struct Lookup {
     pub is_bogon: bool,
 
     /// The answer as it was served, with the wire's own optionality intact but
-    /// for `asn.type`, which reads `""` when it left it out.
+    /// for `asn.type`, which reads `""` when it left it out, and `is_vpn`, which
+    /// reads `false`.
     pub answer: LookupResponse,
 }
 
@@ -43,14 +46,15 @@ impl Lookup {
     }
 }
 
-/// The members a paid plan or the trial serves and Unlimited does not, held at
-/// the type they have always had until the next major, as JSON pointers into
-/// the wire answer: the AS's type, which the generator reads as required.
-pub(crate) const HELD: [&str; 1] = ["/asn/type"];
+/// The members some answers leave out, held at the type they have always had
+/// until the next major, as JSON pointers into the wire answer: the AS's type,
+/// a paid plan's, and the verdict, which a free key's answer past its day's
+/// full answers lacks. The generator reads each as required.
+pub(crate) const HELD: [&str; 2] = ["/asn/type", "/is_vpn"];
 
 /// A [`Lookup`] and which held members its wire answer left out. The public
-/// `String` reads those `""`; the middleware reads them as absent, which is
-/// what makes a condition on one report the plan gap instead of reading an
+/// type reads those `""` or `false`; the middleware reads them as absent, which
+/// is what makes a condition on one report the plan gap instead of reading an
 /// empty value. It is what the cache and the requests in flight hold, so a
 /// cached answer keeps what the wire said.
 #[derive(Debug, Clone, PartialEq)]

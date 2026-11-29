@@ -6,11 +6,13 @@
 
 mod support;
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::corpus::{self, Corpus};
 use support::{Route, Stub};
+use vpndetection::middleware::{Condition, Core, Options, RequestView};
 use vpndetection::{BatchOptions, BotDetail, Lookup, is_bogon};
 
 #[test]
@@ -118,6 +120,14 @@ async fn a_lookup_preserves_absent_versus_false_across_every_plan_shape() {
             let held = wire["asn"].as_object_mut().expect("the answer's asn");
             assert_eq!(held.remove("type"), Some(json!("")), "{}: asn.type reads empty", case.name);
         }
+        // So is `is_vpn`, a `bool`: one the wire leaves out reads false, and the
+        // answer keeps it among the members the wire left out, which a condition
+        // on it reports as a plan gap.
+        if case.expect.absent.iter().any(|name| name == "is_vpn") {
+            assert!(!result.is_vpn, "{}: is_vpn reads false", case.name);
+            wire.as_object_mut().expect("the answer").remove("is_vpn");
+            assert_left_out(&case.name, &ip, &case.body, "is_vpn").await;
+        }
 
         assert_eq!(result.ip, case.expect.ip, "{}: ip", case.name);
         assert_eq!(result.is_bogon, case.expect.is_bogon, "{}: is_bogon", case.name);
@@ -156,6 +166,34 @@ async fn a_lookup_preserves_absent_versus_false_across_every_plan_shape() {
             assert_bot(&case.name, result.bot.as_deref(), want);
         }
     }
+}
+
+/// A held member the wire left out is among the members the answer keeps as left
+/// out, which the middleware reads: a condition on it against this answer is a
+/// plan gap, reported and never matched.
+async fn assert_left_out(case: &str, ip: &str, body: &Value, member: &str) {
+    let stub = Stub::start([(format!("/{ip}"), Route::json(200, body.to_string()))]).await;
+    let reported = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = Arc::clone(&reported);
+    let core = Core::new(
+        Options::new()
+            .client(stub.client().retries(0).build().expect("build"))
+            .block_condition(vec![Condition::from([(member, true)])])
+            .on_warn(Arc::new(move |message: &str| sink.lock().unwrap().push(message.to_owned()))),
+    )
+    .expect("core");
+    let header = |_: &str| -> Option<String> { None };
+    let framework_ip = || Some(ip.to_owned());
+    let view = RequestView { header: &header, framework_ip: &framework_ip };
+
+    let found = core.evaluate(&view).await.unwrap_or_else(|e| panic!("{case}: {e}"));
+
+    assert!(!found.blocked, "{case}: a {member} the answer lacks never matches");
+    let reported = reported.lock().unwrap();
+    assert!(
+        reported.iter().any(|message| message.contains(member)),
+        "{case}: {member} is not among the left-out members: {reported:?}"
+    );
 }
 
 /// A served `bot` read key by key off the typed detail rather than off a

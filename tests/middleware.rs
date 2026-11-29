@@ -223,11 +223,11 @@ async fn a_condition_on_is_bot_blocks_a_bots_address() {
 }
 
 /// The network's type is a paid plan's, held `String` and read empty when it is
-/// absent: the core reads the wire, so on an Unlimited answer a condition on it
+/// absent: the core reads the wire, so on a free plan's answer a condition on it
 /// is a plan gap named by its path, on the first request and from the cache, and
 /// a type the answer serves is judged as served.
 #[tokio::test]
-async fn a_condition_on_the_networks_type_reports_the_plan_gap_on_unlimited() {
+async fn a_condition_on_the_networks_type_reports_the_plan_gap_on_the_free_plan() {
     let with_type = |ip: &str, kind: &str| {
         answer(
             ip,
@@ -282,6 +282,54 @@ async fn a_condition_on_the_networks_type_reports_the_plan_gap_on_unlimited() {
     assert!(Req::from("66.249.66.1").evaluate(&strict).await.expect("evaluate").blocked);
     let other = Req::from("66.249.66.2").evaluate(&strict).await.expect("a served type");
     assert!(!other.blocked, "another served type is judged as served");
+}
+
+/// `is_vpn` is left out of a free key's answer past its organization's full
+/// answers for the day, and the `bool` it has always been reads `false` there.
+/// The core reads the wire, so a condition on it is a plan gap, on the first
+/// request and from the cache, never a false: the request is not blocked, and
+/// an answer that does serve it is judged as served.
+#[tokio::test]
+async fn a_condition_on_is_vpn_reports_the_plan_gap_past_the_days_full_answers() {
+    let stub = Stub::start([
+        answer(PUBLIC_IP, json!({ "is_relay": false, "is_tor": false, "trial_expired": true })),
+        answer("66.249.66.1", json!({ "is_vpn": true, "trial_expired": false })),
+        answer("66.249.66.2", json!({ "is_vpn": false, "trial_expired": false })),
+    ])
+    .await;
+    let (seen, warn) = warnings();
+    let core = |on: OnMissingField| {
+        let client = stub.client().retries(0).build().expect("build");
+        Core::new(
+            Options::new()
+                .client(client)
+                .block_condition(vec![Condition::from([("is_vpn", true)])])
+                .on_missing_field(on)
+                .on_warn(warn.clone()),
+        )
+        .expect("core")
+    };
+
+    let strict = core(OnMissingField::Fail);
+    for round in ["first", "cached"] {
+        let err = Req::from(PUBLIC_IP).evaluate(&strict).await.expect_err(round);
+        assert!(err.to_string().contains("is_vpn"), "{round}: {err}");
+    }
+    assert_eq!(stub.count(), 1, "the second request was not a cache hit");
+
+    let lenient = core(OnMissingField::Warn);
+    for _ in 0..2 {
+        let found = Req::from(PUBLIC_IP).evaluate(&lenient).await.expect("evaluate");
+        assert!(!found.blocked, "a verdict the answer lacks never matches");
+        assert!(!found.result.expect("a result").is_vpn, "the public type reads it false");
+    }
+    let reported = seen.lock().unwrap().clone();
+    assert_eq!(reported.len(), 1, "warned once");
+    assert!(reported[0].contains("is_vpn"), "named: {}", reported[0]);
+
+    assert!(Req::from("66.249.66.1").evaluate(&strict).await.expect("evaluate").blocked);
+    let other = Req::from("66.249.66.2").evaluate(&strict).await.expect("a served verdict");
+    assert!(!other.blocked, "a served false is judged as served");
 }
 
 #[tokio::test]

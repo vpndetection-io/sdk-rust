@@ -57,18 +57,22 @@ NAMES="${NAMES},databaseChecksum_200_response=DatabaseChecksumsResponse"
 rm -rf .gen
 mkdir -p .gen/spec
 
-# The generator reads a copy of the pinned spec with four of its changes held
+# The generator reads a copy of the pinned spec with five of its changes held
 # back until a major, so a minor changes no public type: the satellite's `asn`
 # stays the i32 it has been, not the i64 that `format: int64` asks for; the
 # AS's `country` and `rpki_status` stay Option<String>, as they were while the
-# spec left them optional; the AS's `type` (spec 2026.11.26: Unlimited no
-# longer serves it) stays the plain String it has been, required again for the
+# spec left them optional; the AS's `type` (spec 2026.11.26: the free plan does
+# not serve it) stays the plain String it has been, required again for the
 # generator, and one the wire leaves out reads "" below while a served one that
-# is no string still fails the call; and the `first_seen` and `last_seen` of
-# the bot, SSH, SMTP, web, DNS resolver and BitTorrent details stay strings, as
-# they were before the spec named them `format: date`. The pin itself stays the
-# published document. Any edit finding nothing to change stops the script,
-# rather than reaching the release unnoticed.
+# is no string still fails the call; the lookup's `is_vpn` (spec 2026.11.28: a
+# free key past its day's full answers gets none) stays the plain bool it has
+# been, required again for the generator, and one the wire leaves out reads
+# false below while a served one that is no boolean still fails the call; and
+# the `first_seen` and `last_seen` of the bot, SSH, SMTP, web, DNS resolver and
+# BitTorrent details stay strings, as they were before the spec named them
+# `format: date`. The pin itself stays the published document. Any edit finding
+# nothing to change stops the script, rather than reaching the release
+# unnoticed.
 SEEN="BotDetail SshDetail SmtpDetail WebDetail DnsResolverDetail BitTorrentDetail"
 SEEN="$SEEN" perl -0777 -pe '
     s{(\n    SatelliteDetail:\n(?: {6,}[^\n]*\n)*? {8}asn:\n {10}type: integer\n) {10}format: int64\n}{$1}
@@ -80,6 +84,11 @@ SEEN="$SEEN" perl -0777 -pe '
             or die "the AS requires no domain to hold its type after\n";
         $list;
     }e or die "the AS no longer requires country and rpki_status\n";
+    s{(\n    LookupResponse:\n(?: {6,}[^\n]*\n)*? {6}required:\n(?: {8}- \w+\n)*?)( {8}- ip\n)}{
+        my ($before, $ip) = ($1, $2);
+        die "the spec requires is_vpn again: stop holding it\n" if "$before$ip" =~ /^ {8}- is_vpn$/m;
+        "$before$ip        - is_vpn\n";
+    }e or die "the lookup answer no longer requires ip\n";
     for my $schema (split " ", $ENV{SEEN}) {
         for my $member (qw(first_seen last_seen)) {
             s{(\n    $schema:\n(?: {6,}[^\n]*\n)*? {8}$member:\n {10}type: string\n) {10}format: date\n}{$1}
@@ -159,6 +168,16 @@ perl -0777 -pi -e '
     s/(#\[serde\(rename = "type")(\)\]\s+pub r#type: String,)/$1, default$2/
         or die "Asn.type is no plain String member: teach this script its shape\n";
 ' src/generated/models/asn.rs
+
+# The held `is_vpn` the wire leaves out reads false, and the docs say what that
+# false means. src/lookup.rs keeps which members the wire left out, for the
+# middleware. serde's `default` takes an ABSENT member only, so a null or a
+# value that is no boolean still fails the call. A member the generator stops
+# emitting as a plain `bool` stops the script.
+perl -0777 -pi -e '
+    s/(\n    \/\/\/ [^\n]*)(\n    #\[serde\(rename = "is_vpn")(\)\]\n    pub is_vpn: bool,)/$1\n    \/\/\/\n    \/\/\/ Past a free key\x27s organization\x27s full answers for the day `trial_expired` is true and the answer leaves it out: it reads `false` then, meaning "not in this answer", never "not a VPN".$2, default$3/
+        or die "LookupResponse.is_vpn is no documented plain bool member: teach this script its shape\n";
+' src/generated/models/lookup_response.rs
 
 # The `first_seen` and `last_seen` held back as strings above are still dates
 # on the wire, so each reads through src/dates.rs, which refuses anything but
