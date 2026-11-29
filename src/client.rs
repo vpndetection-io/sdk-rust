@@ -24,7 +24,7 @@ pub const DEFAULT_BASE_URL: &str = "https://api.vpndetection.io";
 const DEFAULT_CACHE_CAPACITY: u64 = 10_000;
 const DEFAULT_CACHE_TTL: Duration = Duration::from_secs(60 * 60);
 /// The longest an answer marked `trial_expired` or `cap_reached` is cached. It
-/// can change as soon as the organization's trial, plan or cap does, so the
+/// can change as soon as the organization's day, plan or cap does, so the
 /// client's TTL would keep serving it long after; not caching it at all would
 /// send every repeat of a busy address to the API.
 const REDUCED_ANSWER_TTL: Duration = Duration::from_secs(60);
@@ -77,10 +77,10 @@ struct Inner {
 }
 
 impl Client {
-    /// A client with no API key, against production. Without a key a lookup is
-    /// on Unlimited, the free plan: `ip`, `is_vpn`, the Tor and relay members,
-    /// `is_anycast`, `hostname`, `location` and `asn` without its `type`, with
-    /// no daily or monthly cap. A batch needs a paid plan.
+    /// A client with no API key, against production. Without a key the free
+    /// plan answers each address's first lookups of the day: `ip`, `is_vpn`, the
+    /// Tor and relay members, `is_anycast`, `hostname`, `location` and `asn`
+    /// without its `type`. A batch needs a paid plan.
     pub fn new() -> Result<Self, Error> {
         Self::builder().build()
     }
@@ -214,7 +214,7 @@ impl Client {
     ///
     /// Usage counts against the ALLOWANCE WINDOW - on a paid plan the
     /// anniversary of the subscription, not the calendar month and not the
-    /// billing period, and on the free plan the trial - and it is the same
+    /// billing period, and on the free plan the UTC day - and it is the same
     /// number a lookup is gated on. It can lag by a few seconds, because
     /// requests are counted in memory and flushed in aggregate.
     ///
@@ -758,10 +758,11 @@ impl LookupOptions {
     }
 
     /// Sends the `User-Agent` header of the request you are deciding on with
-    /// this lookup. With every field, on a paid plan or the trial, the answer
-    /// then carries `user_agent`: the agent it names, and whether this address
-    /// bears that out (`verified` for a real Googlebot, `spoofed` for one posing
-    /// as it). Unlimited never answers one. An empty agent is none; a long one
+    /// this lookup. With every field, on a paid plan or a free key's full
+    /// answers for the day, the answer then carries `user_agent`: the agent it
+    /// names, and whether this address bears that out (`verified` for a real
+    /// Googlebot, `spoofed` for one posing as it). The free plan's basics carry
+    /// none. An empty agent is none; a long one
     /// is sent whole, and the API reads its first 1024 characters.
     /// [`Client::my_entitlement_with`] refuses one as a bad request.
     pub fn user_agent(mut self, agent: impl Into<String>) -> Self {

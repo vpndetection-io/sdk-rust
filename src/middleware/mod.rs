@@ -67,7 +67,9 @@ pub type Warn = Arc<dyn Fn(&str) + Send + Sync>;
 /// Everything is optional except that you almost certainly want an
 /// [`Options::api_key`] on a paid plan: without one a lookup leaves out the
 /// hosting, CDN and proxy flags, `is_bot` and the AS's `type`, and a condition
-/// on one is reported missing by its path, never matched.
+/// on one is reported missing by its path, never matched. A free key past its
+/// organization's full answers for the day gets no `is_vpn` either, and a
+/// condition on it is reported the same way.
 #[derive(Clone)]
 pub struct Options {
     /// An existing client to use. Prefer this if you already hold one: two
@@ -102,8 +104,8 @@ pub struct Options {
     /// verdict could only be `not_bot`. One address is looked up with at most
     /// [`MAX_AGENTS_PER_ADDRESS`] crawler agents an hour: past those its lookup
     /// sends none, and a request passes as a crawler only where the answer's
-    /// `bot.verified` is true. A keyless client, or a free key past its trial,
-    /// is never answered a verdict, so nothing is let through and
+    /// `bot.verified` is true. A keyless client, or a free key past its
+    /// organization's full answers for the day, is never answered a verdict, so nothing is let through and
     /// [`Options::on_missing_field`] says so once. Off by default, so the cache
     /// holds one answer per address rather than one per agent.
     pub allow_bots: bool,
@@ -332,7 +334,7 @@ impl Core {
             self.report(
                 "allow_bots sent the request's user agent, and the answer carries no user_agent \
                  verdict, so no crawler is let through: a keyless client, or a free key past its \
-                 trial, is never answered one"
+                 organization's full answers for the day, is never answered one"
                     .to_owned(),
             )?;
         }

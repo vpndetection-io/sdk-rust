@@ -42,7 +42,7 @@ pub struct EntitlementPlan {
     /// never renamed or reused, so compare against this and show `name`.
     pub key: String,
     /// The plan's name, as the site and console show it, e.g. `Data`, and
-    /// `Unlimited` for the free plan. Show this rather than a name built from
+    /// `Free` for the free plan. Show this rather than a name built from
     /// `key`: a plan's name can change, and its key never does.
     pub name: String,
     /// The field tier, which decides how much of a lookup answer comes back:

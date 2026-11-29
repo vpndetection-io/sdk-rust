@@ -18,7 +18,7 @@ Requires Rust 1.85 or newer. Everything is `async` and runs on tokio.
 
 ## Usage
 
-**No API key needed to start.** Unlimited, the free plan, answers `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname` (the reverse DNS name), country-level `location` and `asn` with the AS's country and RPKI status but without its `type`, with no daily or monthly cap, with a key or without one.
+**No API key needed to try.** The free plan answers each address's first lookups of the day without one, with `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname` (the reverse DNS name), country-level `location` and `asn` with the AS's country and RPKI status but without its `type`. A free API key answers your organization's first lookups each day with every field, and the basics with no cap. The Data plan answers every field on every lookup.
 
 ```rust
 use vpndetection::Client;
@@ -73,7 +73,7 @@ let client = Client::builder().api_key(key).timeout(Duration::from_secs(5)).buil
 
 ### Is that crawler real?
 
-Pass the `User-Agent` header of the request you are deciding on, and on a paid plan or the trial the answer carries `user_agent`: the agent it names and whether this address bears it out. A real Googlebot's address reads `verified`, and a scraper posing as Googlebot `spoofed`:
+Pass the `User-Agent` header of the request you are deciding on, and on a paid plan, or a free key's full answers for the day, the answer carries `user_agent`: the agent it names and whether this address bears it out. A real Googlebot's address reads `verified`, and a scraper posing as Googlebot `spoofed`:
 
 ```rust
 use vpndetection::{BatchOptions, LookupOptions, Verdict};
@@ -87,7 +87,7 @@ if let Some(ua) = result.user_agent.as_deref() {
 }
 ```
 
-The verdict is `verified`, `spoofed`, `unverifiable` (a bot nothing can confirm) or `not_bot` (a browser, an app or a script). An answer is cached on the address and the agent together, so the same address with another agent is a request of its own. An empty agent is none, a long one is sent whole, Unlimited never answers a verdict, and a private or reserved address is answered locally without one. `my_ip_with` takes one too, and a batch takes each address's agent keyed by the address as you list it:
+The verdict is `verified`, `spoofed`, `unverifiable` (a bot nothing can confirm) or `not_bot` (a browser, an app or a script). An answer is cached on the address and the agent together, so the same address with another agent is a request of its own. An empty agent is none, a long one is sent whole, the free plan's basics carry no verdict, and a private or reserved address is answered locally without one. `my_ip_with` takes one too, and a batch takes each address's agent keyed by the address as you list it:
 
 ```rust
 let results = client
@@ -117,7 +117,7 @@ println!("{}", acct.usage.requests);      // 580
 println!("{}", acct.usage.window_end);    // when the allowance resets
 ```
 
-Usage counts against the anniversary of your subscription on a paid plan, not the calendar month and not the billing period, and against the trial on the free plan; it is the same number a lookup is gated on. `hard_limit` is `None` on an uncapped plan, which is not the same as zero.
+Usage counts against the anniversary of your subscription on a paid plan, not the calendar month and not the billing period, and against the UTC day's full answers on the free plan; it is the same number a lookup is gated on. `hard_limit` is `None` on an uncapped plan, which is not the same as zero.
 
 Show `plan.name` and compare against `plan.key`: a plan's name can change, and its key never does. A tier the API adds later comes back as the string it served, so check for the tiers you know rather than assuming the list is complete.
 
@@ -326,13 +326,13 @@ let result = runtime.block_on(client.lookup("45.83.91.1"))?;
 
 ### Absent is not false
 
-Unlimited leaves out `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, the carrier, satellite and service flags, `bot`, `user_agent`, `company` and `abuse`, the network's `type` in `asn` among the paid members of the shared objects, and of the detail behind each flag it answers only Tor's and relay's; a free-plan key's answer carries `trial_expired`, true once its trial is spent, and a paid key's carries `cap_reached`, true once its organization's overage cap is reached and the answer has Unlimited's. Every field beyond `ip` and `is_vpn` is an `Option`, because your key decides which of them the API sends, except `asn.type`, which stays a `String` and reads empty when your plan leaves it out; the next major makes it an `Option`. `None` means "not in your plan", which is not the same answer as `Some(false)`, which means "checked, and no".
+The free plan's basics leave out `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, the carrier, satellite and service flags, `bot`, `user_agent`, `company` and `abuse`, the network's `type` in `asn` among the paid members of the shared objects, and of the detail behind each flag they answer only Tor's and relay's. A free-plan key's answer carries `trial_expired`: false while your organization's lookups for the UTC day answer every field, true once those are used up and the answer has the basics, without `is_vpn` as well. A paid key's carries `cap_reached`, true once its organization's overage cap is reached and the answer has the basics and `is_vpn`. Every field beyond `ip` is an `Option`, because your key decides which of them the API sends, except `is_vpn`, a `bool` that reads `false` when the answer leaves it out, and `asn.type`, a `String` that reads empty then; the next major makes them an `Option`. When `trial_expired` is true, a `false` `is_vpn` means "not in this answer", never "not a VPN". `None` means "not in your plan", which is not the same answer as `Some(false)`, which means "checked, and no".
 
 ```rust
 result.is_hosting.unwrap_or(false);   // when you only want the flag
-result.is_hosting.is_none();          // on Unlimited: not in your plan
-result.asn.as_deref().map(|asn| asn.r#type.is_empty()); // Some(true) on Unlimited: not in your plan
-result.trial_expired == Some(true); // a free-plan key's trial is spent
+result.is_hosting.is_none();          // on the free plan: not in your plan
+result.asn.as_deref().map(|asn| asn.r#type.is_empty()); // Some(true) on the free plan: not in your plan
+result.trial_expired == Some(true); // a free-plan key's full answers for the day are used up: is_vpn is not in this answer
 result.cap_reached == Some(true);   // a paid key past its overage cap
 ```
 

@@ -2,11 +2,12 @@
 //! API: anonymity detection covering VPNs, residential proxies, Tor nodes,
 //! hosting servers, CDNs and relays.
 //!
-//! Start with [`Client::new`] and [`Client::lookup`]. No API key is needed:
-//! without one a lookup is on Unlimited, the free plan, answering `ip`,
-//! `is_vpn`, the Tor and relay members, `is_anycast`, `hostname`, `location`
-//! and `asn` without its `type`, with no daily or monthly cap. A batch needs a
-//! paid plan.
+//! Start with [`Client::new`] and [`Client::lookup`]. No API key is needed to
+//! try: the free plan answers each address's first lookups of the day without
+//! one, with `ip`, `is_vpn`, the Tor and relay members, `is_anycast`,
+//! `hostname`, `location` and `asn` without its `type`. A free API key answers
+//! your organization's first lookups each day with every field, and the basics
+//! with no cap. A batch needs a paid plan.
 //!
 //! ```no_run
 //! # async fn run() -> Result<(), vpndetection::Error> {
@@ -20,13 +21,16 @@
 //!
 //! # Absent is not false
 //!
-//! Every field beyond `ip` and `is_vpn` is an [`Option`], because your key
-//! decides which of them the API sends. `None` means "not in your plan", which
-//! is a different answer from `Some(false)`. Read the option itself wherever
-//! that matters, or `unwrap_or(false)` when all you want to know is whether an
-//! address is flagged. The exception is the network's `asn.type`, a paid plan's
-//! member that stays a `String` and reads empty when your plan leaves it out,
-//! until the next major makes it an `Option`.
+//! Every field beyond `ip` is an [`Option`], because your key decides which of
+//! them the API sends. `None` means "not in your plan", which is a different
+//! answer from `Some(false)`. Read the option itself wherever that matters, or
+//! `unwrap_or(false)` when all you want to know is whether an address is
+//! flagged. Two members stay the types they have always had until the next
+//! major makes them an `Option`: the network's `asn.type`, a paid plan's, a
+//! `String` that reads empty when your plan leaves it out, and `is_vpn`, a
+//! `bool` that a free key's answer past its organization's full answers for the
+//! day leaves out, when `trial_expired` is true. It reads `false` then, which
+//! means "not in this answer", never "not a VPN".
 //!
 //! # Async only
 //!

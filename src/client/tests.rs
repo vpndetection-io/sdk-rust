@@ -1,7 +1,8 @@
-// A spent trial's or a reached cap's answer is cached for a minute at most, or
-// for the client's TTL when that is shorter, a batch's entries included. A unit
-// test because when an entry expires is private: moka keeps it, and only the
-// client's own record of what it set can be read back.
+// An answer past a free key's full answers for the day, or a reached cap's, is
+// cached for a minute at most, or for the client's TTL when that is shorter, a
+// batch's entries included. A unit test because when an entry expires is
+// private: moka keeps it, and only the client's own record of what it set can
+// be read back.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -15,7 +16,7 @@ use support::{Route, Stub};
 
 const PLAIN: &str = "45.83.91.1";
 const UNFLAGGED: &str = "45.83.91.2";
-const TRIAL: &str = "45.83.91.3";
+const SPENT: &str = "45.83.91.3";
 const CAP: &str = "45.83.91.4";
 
 const HOUR: Duration = Duration::from_secs(60 * 60);
@@ -26,7 +27,7 @@ fn flagged(ip: &str) -> serde_json::Value {
     let mut body = serde_json::json!({"ip": ip, "is_bogon": false, "is_vpn": false});
     let flags = match ip {
         UNFLAGGED => serde_json::json!({"trial_expired": false, "cap_reached": false}),
-        TRIAL => serde_json::json!({"trial_expired": true}),
+        SPENT => serde_json::json!({"trial_expired": true}),
         CAP => serde_json::json!({"cap_reached": true}),
         _ => serde_json::json!({}),
     };
@@ -36,7 +37,7 @@ fn flagged(ip: &str) -> serde_json::Value {
 
 async fn stub() -> Arc<Stub> {
     Stub::start(
-        [PLAIN, UNFLAGGED, TRIAL, CAP]
+        [PLAIN, UNFLAGGED, SPENT, CAP]
             .map(|ip| (format!("/{ip}"), Route::ok(flagged(ip).to_string()))),
     )
     .await
@@ -63,9 +64,9 @@ async fn each_answer_is_cached_as_long_as_its_flags_allow() {
     let cases = [
         (PLAIN, HOUR, HOUR),
         (UNFLAGGED, HOUR, HOUR),
-        (TRIAL, HOUR, MINUTE),
+        (SPENT, HOUR, MINUTE),
         (CAP, HOUR, MINUTE),
-        (TRIAL, FIVE_SECONDS, FIVE_SECONDS),
+        (SPENT, FIVE_SECONDS, FIVE_SECONDS),
         (CAP, FIVE_SECONDS, FIVE_SECONDS),
         (PLAIN, FIVE_SECONDS, FIVE_SECONDS),
     ];
@@ -98,7 +99,7 @@ async fn a_reduced_answer_is_still_cached_so_a_repeat_sends_nothing() {
     let stub = stub().await;
     let client = stub.client().build().expect("build");
 
-    for ip in [TRIAL, CAP] {
+    for ip in [SPENT, CAP] {
         client.lookup(ip).await.expect("lookup");
         let again = client.lookup(ip).await.expect("lookup");
         assert!(
@@ -117,7 +118,7 @@ async fn a_replaced_answer_lives_as_long_as_the_new_one_may() {
 
     cache.insert(PLAIN.to_owned(), served(PLAIN)).await;
     let before = Instant::now();
-    cache.insert(PLAIN.to_owned(), served(TRIAL)).await;
+    cache.insert(PLAIN.to_owned(), served(SPENT)).await;
     assert!(expiry(&client, PLAIN) <= Instant::now() + MINUTE, "a reduced answer kept the TTL");
 
     cache.insert(PLAIN.to_owned(), served(PLAIN)).await;
