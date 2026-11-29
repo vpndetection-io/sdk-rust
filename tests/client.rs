@@ -400,7 +400,7 @@ async fn or_false_readers_coalesce_an_absent_flag() {
 
     let result = client.lookup("45.83.91.1").await.expect("lookup");
 
-    assert!(result.is_vpn, "the wire answer reads straight off the result");
+    assert_eq!(result.is_vpn, Some(true), "the wire answer reads straight off the result");
     assert!(result.is_hosting_or_false());
     assert!(!result.is_tor_or_false(), "a present false flag reads as false");
     assert!(!result.is_dcproxy_or_false(), "an absent flag reads as false");
@@ -580,7 +580,7 @@ async fn a_batch_entry_it_cannot_read_fails_only_its_address() {
         assert_eq!(err.kind(), ErrorKind::ServerError, "{name}: {err}");
         assert_eq!(err.status(), Some(200), "{name}: the status");
         let served = answers.swap_remove("8.8.4.4").expect("answered").expect(name);
-        assert!(!served.is_vpn, "{name}: the other entry");
+        assert_eq!(served.is_vpn, Some(false), "{name}: the other entry");
         assert_eq!(stub.count(), 1, "{name}: the chunk sent again");
         client.lookup("8.8.4.4").await.expect("the served entry, from the cache");
         assert_eq!(stub.count(), 1, "{name}: the served entry was not cached");
@@ -648,10 +648,10 @@ async fn an_as_without_its_country_or_rpki_status_is_a_retried_server_error() {
 }
 
 /// The network's `type` is a paid plan's: a free plan's answer carries none, and
-/// the `String` it has always been reads empty, from a lookup, my_ip, the cache
-/// and a batch entry alike. One that serves it reads as served.
+/// it reads `None`, never `""`, from a lookup, my_ip, the cache and a batch entry
+/// alike. One that serves it reads as served.
 #[tokio::test]
-async fn an_answer_without_the_networks_type_reads_it_empty() {
+async fn an_answer_without_the_networks_type_reads_it_absent() {
     let answer = |ip: &str, kind: &str| {
         format!(
             r#"{{"ip":"{ip}","is_vpn":false,"asn":{{"asn":15169,"name":"Google LLC","domain":"google.com"{kind},"prefix":"66.249.64.0/20","country":"US","rpki_status":"valid"}}}}"#
@@ -667,34 +667,34 @@ async fn an_answer_without_the_networks_type_reads_it_empty() {
     ])
     .await;
     let client = stub.client().retries(0).build().expect("build");
-    let kind =
-        |lookup: &vpndetection::Lookup| lookup.asn.as_deref().expect("its AS").r#type.clone();
+    let kind = |lookup: &vpndetection::Lookup| {
+        lookup.asn.as_deref().expect("its AS").r#type.clone().unwrap_or_else(|| "<none>".to_owned())
+    };
 
     let paid = client.lookup("66.249.66.1").await.expect("lookup");
     assert_eq!(kind(&paid), "hosting", "a served type reads as served");
     let lookup = client.lookup("45.83.91.1").await.expect("an answer without the type");
-    assert_eq!(kind(&lookup), "", "an absent type reads empty");
+    assert_eq!(lookup.asn.as_deref().expect("its AS").r#type, None, "an absent type reads absent");
     assert_eq!(
         lookup.asn.as_deref().expect("its AS").name,
         "Google LLC",
         "the rest reads as served"
     );
     let myip = client.my_ip().await.expect("my_ip without the type");
-    assert_eq!(kind(&myip), "", "my_ip reads it empty");
+    assert_eq!(kind(&myip), "<none>", "my_ip reads it absent");
     let again = client.lookup("45.83.91.1").await.expect("from the cache");
-    assert_eq!(kind(&again), "", "a cached answer reads it empty");
+    assert_eq!(kind(&again), "<none>", "a cached answer reads it absent");
 
     let mut batch =
         client.lookup_batch(["66.249.66.1", "8.8.4.4"], BatchOptions::new().concurrency(1)).await;
     let paid = batch.swap_remove("66.249.66.1").expect("answered").expect("a batch entry");
     assert_eq!(kind(&paid), "hosting", "a batch entry that serves it");
     let plain = batch.swap_remove("8.8.4.4").expect("answered").expect("a batch entry");
-    assert_eq!(kind(&plain), "", "a batch entry without it");
+    assert_eq!(kind(&plain), "<none>", "a batch entry without it");
 }
 
-/// A network type the wire does serve is read as strictly as it was when the
-/// spec required it: no number, boolean, list, object or null stands in for the
-/// string.
+/// A network type the wire does serve is read as strictly as ever: no number,
+/// boolean, list or object stands in for the string.
 #[tokio::test]
 async fn a_network_type_that_is_no_string_is_a_retried_server_error() {
     let wrong = [
@@ -702,7 +702,6 @@ async fn a_network_type_that_is_no_string_is_a_retried_server_error() {
         ("a boolean", serde_json::json!(true)),
         ("a list", serde_json::json!(["hosting"])),
         ("an object", serde_json::json!({})),
-        ("null", serde_json::Value::Null),
     ];
     let answer = |ip: &str, kind: serde_json::Value| {
         serde_json::json!({ "ip": ip, "is_vpn": false, "asn": {
@@ -740,52 +739,91 @@ async fn a_network_type_that_is_no_string_is_a_retried_server_error() {
     }
 }
 
-/// A free key past its organization's full answers for the day gets the basics:
-/// no `is_vpn`, and `trial_expired` true. The `bool` it has always been reads
-/// `false` then, from a lookup, my_ip, the cache and a batch entry alike, and an
-/// answer that serves it reads as served.
+/// An answer with `cap_reached` true has the basics only: a lookup, my_ip, a cache
+/// hit and a batch entry each raise `quota_exceeded`, never retried, with the
+/// answer as the error's result, where `is_vpn` and the network's `type` are
+/// absent rather than `false` and `""`.
 #[tokio::test]
-async fn an_answer_without_is_vpn_reads_it_false() {
+async fn a_capped_answer_raises_quota_exceeded_with_its_basics() {
     let basics = |ip: &str| {
-        format!(r#"{{"ip":"{ip}","is_relay":false,"is_tor":false,"trial_expired":true}}"#)
+        format!(
+            r#"{{"ip":"{ip}","is_relay":false,"is_tor":false,"asn":{{"asn":9009,"name":"M247","domain":"m247.com","prefix":"146.70.116.0/24","country":"US","rpki_status":"valid"}},"cap_reached":true}}"#
+        )
     };
     let stub = Stub::start([
-        ("/66.249.66.1".to_owned(), Route::ok(r#"{"ip":"66.249.66.1","is_vpn":true}"#)),
+        (
+            "/66.249.66.1".to_owned(),
+            Route::ok(r#"{"ip":"66.249.66.1","is_vpn":true,"cap_reached":false}"#),
+        ),
         ("/45.83.91.1".to_owned(), Route::ok(basics("45.83.91.1"))),
         ("/myip".to_owned(), Route::ok(basics("45.83.91.1"))),
         ("/8.8.4.4".to_owned(), Route::ok(basics("8.8.4.4"))),
     ])
     .await;
-    let client = stub.client().retries(0).build().expect("build");
+    let client = stub.client().api_key("key").retries(3).build().expect("build");
+    let raised = |outcome: Result<vpndetection::Lookup, vpndetection::Error>, what: &str| {
+        let err = outcome.expect_err(what);
+        assert_eq!(err.kind(), ErrorKind::QuotaExceeded, "{what}");
+        assert!(!err.retryable(), "{what}: never retried");
+        assert_eq!(err.status(), Some(200), "{what}");
+        assert_eq!(
+            err.message(),
+            "the organization's lookups with every field are used; this answer has the basics",
+            "{what}"
+        );
+        assert_eq!(
+            err.to_string(),
+            format!("vpndetection: quota_exceeded (HTTP 200): {}", err.message())
+        );
+        let result = err.result().unwrap_or_else(|| panic!("{what}: no result")).clone();
+        assert_eq!(result.cap_reached, Some(true), "{what}");
+        assert_eq!(result.is_vpn, None, "{what}: the basics hold no is_vpn");
+        assert_eq!(result.asn.as_deref().expect("its AS").r#type, None, "{what}: nor the type");
+        assert_eq!(result.is_relay, Some(false), "{what}: the rest reads as served");
+        result
+    };
 
-    let served = client.lookup("66.249.66.1").await.expect("lookup");
-    assert!(served.is_vpn, "a served is_vpn reads as served");
-    let lookup = client.lookup("45.83.91.1").await.expect("an answer without is_vpn");
-    assert!(!lookup.is_vpn, "an absent is_vpn reads false");
-    assert_eq!(lookup.trial_expired, Some(true), "the rest reads as served");
-    assert_eq!(lookup.is_relay, Some(false), "the rest reads as served");
-    let myip = client.my_ip().await.expect("my_ip without is_vpn");
-    assert!(!myip.is_vpn, "my_ip reads it false");
-    let again = client.lookup("45.83.91.1").await.expect("from the cache");
-    assert!(!again.is_vpn, "a cached answer reads it false");
-    assert_eq!(stub.count(), 3, "the second lookup of an address is a cache hit");
+    let served = client.lookup("66.249.66.1").await.expect("an answer with cap_reached false");
+    assert_eq!(served.is_vpn, Some(true), "a served is_vpn reads as served");
+    raised(client.lookup("45.83.91.1").await, "lookup");
+    assert_eq!(stub.count(), 2, "a capped answer is sent once however many retries");
+    raised(client.lookup("45.83.91.1").await, "the cache hit");
+    assert_eq!(stub.count(), 2, "the second lookup of an address is a cache hit");
+    raised(client.my_ip().await, "my_ip");
 
     let mut batch =
         client.lookup_batch(["66.249.66.1", "8.8.4.4"], BatchOptions::new().concurrency(1)).await;
     let served = batch.swap_remove("66.249.66.1").expect("answered").expect("a batch entry");
-    assert!(served.is_vpn, "a batch entry that serves it");
-    let plain = batch.swap_remove("8.8.4.4").expect("answered").expect("a batch entry");
-    assert!(!plain.is_vpn, "a batch entry without it reads false");
-    assert_eq!(plain.trial_expired, Some(true), "a batch entry's other members");
+    assert_eq!(served.is_vpn, Some(true), "a batch entry that serves it");
+    let capped = batch.swap_remove("8.8.4.4").expect("answered");
+    assert_eq!(raised(capped, "a batch entry").ip, "8.8.4.4");
 }
 
-/// An `is_vpn` the wire does serve is read as strictly as it was when the spec
-/// required it: no null, number, string, list or object stands in for the
-/// boolean.
+/// A bogon never raises, and neither does an answer that is not capped: one with
+/// `cap_reached` false, and one to no key, which carries no flag at all.
+#[tokio::test]
+async fn a_bogon_and_an_uncapped_answer_never_raise() {
+    let stub = Stub::start([
+        (
+            "/1.1.1.1".to_owned(),
+            Route::ok(r#"{"ip":"1.1.1.1","is_vpn":false,"cap_reached":false}"#),
+        ),
+        ("/8.8.4.4".to_owned(), Route::ok(r#"{"ip":"8.8.4.4","is_vpn":false}"#)),
+    ])
+    .await;
+    let client = stub.client().build().expect("build");
+
+    assert!(client.lookup("10.0.0.1").await.expect("a bogon").is_bogon);
+    assert_eq!(client.lookup("1.1.1.1").await.expect("uncapped").cap_reached, Some(false));
+    assert_eq!(client.lookup("8.8.4.4").await.expect("keyless").cap_reached, None);
+    assert_eq!(stub.count(), 2);
+}
+
+/// An `is_vpn` the wire does serve is read as strictly as ever: no number,
+/// string, list or object stands in for the boolean.
 #[tokio::test]
 async fn an_is_vpn_that_is_no_boolean_is_a_retried_server_error() {
     let wrong = [
-        ("null", serde_json::Value::Null),
         ("a number", serde_json::json!(1)),
         ("a string", serde_json::json!("yes")),
         ("a list", serde_json::json!([true])),
@@ -1391,7 +1429,7 @@ async fn my_ip_classifies_the_calling_address() {
     let answer = client.my_ip().await.expect("my_ip");
 
     assert_eq!(answer.ip, "45.83.91.1");
-    assert!(answer.is_vpn);
+    assert_eq!(answer.is_vpn, Some(true));
 }
 
 /// The cache is keyed by address, and which address this is IS the question.
@@ -1509,7 +1547,7 @@ async fn a_shared_failure_reaches_every_waiter_and_is_not_cached() {
     for answer in answers {
         assert_eq!(answer.expect_err("the one request failed").kind(), ErrorKind::Forbidden);
     }
-    assert!(client.lookup("45.83.91.1").await.expect("asked again").is_vpn);
+    assert_eq!(client.lookup("45.83.91.1").await.expect("asked again").is_vpn, Some(true));
     assert_eq!(stub.count(), 2, "the failure was cached");
 }
 

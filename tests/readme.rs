@@ -13,19 +13,29 @@ use vpndetection::{
 
 async fn snippets() -> Result<(), Box<dyn std::error::Error>> {
     let client = Client::new()?;
-    let result = client.lookup("45.83.91.1").await?;
-    println!("{}", result.is_vpn);
-    println!("{:?}", result.is_anycast);
-    if let Some(location) = result.location.as_deref() {
-        println!("{}", location.country);
-    }
-    if let Some(asn) = result.asn.as_deref() {
-        println!("{}", asn.name);
+    match client.lookup("45.83.91.1").await {
+        Ok(result) => {
+            println!("{:?}", result.is_vpn);
+            println!("{:?}", result.is_anycast);
+            if let Some(location) = result.location.as_deref() {
+                println!("{}", location.country);
+            }
+            if let Some(asn) = result.asn.as_deref() {
+                println!("{}", asn.name);
+            }
+        }
+        Err(err) if err.kind() == ErrorKind::QuotaExceeded => {
+            println!("{err}");
+            if let Some(basics) = err.result() {
+                println!("{}", basics.ip);
+            }
+        }
+        Err(err) => return Err(err.into()),
     }
 
     let client = Client::builder().api_key(std::env::var("VPNDETECTION_API_KEY")?).build()?;
     let result = client.lookup("45.83.91.1").await?;
-    println!("{}", result.is_vpn);
+    println!("{:?}", result.is_vpn);
     println!("{:?}", result.is_hosting);
     if let Some(vpn) = result.vpn.as_deref() {
         println!("{:?}", vpn.provider);
@@ -63,7 +73,7 @@ async fn snippets() -> Result<(), Box<dyn std::error::Error>> {
         client.lookup_batch(["45.83.91.1", "8.8.8.8", "1.1.1.1"], BatchOptions::new()).await;
     for (ip, result) in &results {
         match result {
-            Ok(result) => println!("{ip}: {}", result.is_vpn),
+            Ok(result) => println!("{ip}: {:?}", result.is_vpn),
             Err(err) => eprintln!("{ip}: {err}"),
         }
     }
@@ -77,9 +87,9 @@ async fn snippets() -> Result<(), Box<dyn std::error::Error>> {
 
     let client = Client::new()?;
     let result = client.lookup("45.83.91.1").await?;
-    println!("{}", result.is_vpn);
+    println!("{:?}", result.is_vpn);
     let result2 = client.lookup("45.83.91.1").await?;
-    println!("{}", result2.is_vpn);
+    println!("{:?}", result2.is_vpn);
 
     let client = Client::builder().cache(50_000, Duration::from_secs(6 * 60 * 60)).build()?;
     let client_no_cache = Client::builder().no_cache().build()?;
@@ -93,7 +103,7 @@ async fn snippets() -> Result<(), Box<dyn std::error::Error>> {
     vpndetection::is_bogon("10.0.0.1");
 
     match client.lookup("1.1.1.1").await {
-        Ok(result) => println!("{}", result.is_vpn),
+        Ok(result) => println!("{:?}", result.is_vpn),
         Err(err) => println!("{} {}", err.kind(), err.retryable()),
     }
     let _ = [
@@ -123,9 +133,8 @@ async fn snippets() -> Result<(), Box<dyn std::error::Error>> {
 
     result.is_hosting.unwrap_or(false);
     result.is_hosting.is_none();
-    result.asn.as_deref().map(|asn| asn.r#type.is_empty());
-    result.trial_expired == Some(true);
-    result.cap_reached == Some(true);
+    result.asn.as_deref().map(|asn| asn.r#type.is_none());
+    result.cap_reached == Some(false);
     Ok(())
 }
 

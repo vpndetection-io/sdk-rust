@@ -6,14 +6,16 @@
 
 mod support;
 
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::corpus::{self, Corpus};
 use support::{Route, Stub};
-use vpndetection::middleware::{Condition, Core, Options, RequestView};
-use vpndetection::{BatchOptions, BotDetail, Lookup, is_bogon};
+use vpndetection::{BatchOptions, BotDetail, Error, ErrorKind, Lookup, is_bogon};
+
+/// What a capped answer's error says, exactly: no figure, no plan.
+const CAPPED_MESSAGE: &str =
+    "the organization's lookups with every field are used; this answer has the basics";
 
 #[test]
 fn is_bogon_matches_the_canonical_ranges() {
@@ -112,21 +114,31 @@ async fn a_lookup_preserves_absent_versus_false_across_every_plan_shape() {
                 .await;
         let client = stub.client().build().expect("build");
 
-        let result = client.lookup(&ip).await.unwrap_or_else(|e| panic!("{}: {e}", case.name));
-        let mut wire = wire(&result);
-        // The AS's `type` is held a `String` until the next major: an answer
-        // without one reads empty, so the comparison below sees it as served.
-        if case.body.get("asn").is_some_and(|asn| asn.get("type").is_none()) {
-            let held = wire["asn"].as_object_mut().expect("the answer's asn");
-            assert_eq!(held.remove("type"), Some(json!("")), "{}: asn.type reads empty", case.name);
+        let answered = client.lookup(&ip).await;
+        // An answer with `cap_reached` true raises, and the answer rides on the error.
+        let result = match (&case.expect.raises, answered) {
+            (None, answered) => answered.unwrap_or_else(|e| panic!("{}: {e}", case.name)),
+            (Some(raises), Err(err)) => {
+                assert_raises(&case.name, &err, raises);
+                let result = err.result().unwrap_or_else(|| panic!("{}: no result", case.name));
+                assert_eq!(
+                    result.cap_reached,
+                    Some(true),
+                    "{}: the result's cap_reached",
+                    case.name
+                );
+                result.clone()
+            }
+            (Some(_), Ok(_)) => panic!("{}: an answer with cap_reached true must raise", case.name),
+        };
+        let wire = wire(&result);
+        // What a basics answer lacks reads absent, never `false` or `""`.
+        for member in &case.expect.held_absent {
+            let at = format!("/{}", member.replace('.', "/"));
+            assert!(wire.pointer(&at).is_none(), "{}: {member} must be absent", case.name);
         }
-        // So is `is_vpn`, a `bool`: one the wire leaves out reads false, and the
-        // answer keeps it among the members the wire left out, which a condition
-        // on it reports as a plan gap.
         if case.expect.absent.iter().any(|name| name == "is_vpn") {
-            assert!(!result.is_vpn, "{}: is_vpn reads false", case.name);
-            wire.as_object_mut().expect("the answer").remove("is_vpn");
-            assert_left_out(&case.name, &ip, &case.body, "is_vpn").await;
+            assert_eq!(result.is_vpn, None, "{}: is_vpn is absent, never false", case.name);
         }
 
         assert_eq!(result.ip, case.expect.ip, "{}: ip", case.name);
@@ -168,32 +180,15 @@ async fn a_lookup_preserves_absent_versus_false_across_every_plan_shape() {
     }
 }
 
-/// A held member the wire left out is among the members the answer keeps as left
-/// out, which the middleware reads: a condition on it against this answer is a
-/// plan gap, reported and never matched.
-async fn assert_left_out(case: &str, ip: &str, body: &Value, member: &str) {
-    let stub = Stub::start([(format!("/{ip}"), Route::json(200, body.to_string()))]).await;
-    let reported = Arc::new(Mutex::new(Vec::<String>::new()));
-    let sink = Arc::clone(&reported);
-    let core = Core::new(
-        Options::new()
-            .client(stub.client().retries(0).build().expect("build"))
-            .block_condition(vec![Condition::from([(member, true)])])
-            .on_warn(Arc::new(move |message: &str| sink.lock().unwrap().push(message.to_owned()))),
-    )
-    .expect("core");
-    let header = |_: &str| -> Option<String> { None };
-    let framework_ip = || Some(ip.to_owned());
-    let view = RequestView { header: &header, framework_ip: &framework_ip };
-
-    let found = core.evaluate(&view).await.unwrap_or_else(|e| panic!("{case}: {e}"));
-
-    assert!(!found.blocked, "{case}: a {member} the answer lacks never matches");
-    let reported = reported.lock().unwrap();
-    assert!(
-        reported.iter().any(|message| message.contains(member)),
-        "{case}: {member} is not among the left-out members: {reported:?}"
-    );
+/// The error a capped answer raises: `quota_exceeded`, not retryable, status 200,
+/// and the one message.
+fn assert_raises(case: &str, err: &Error, want: &corpus::Raises) {
+    assert_eq!(err.kind().as_str(), want.kind, "{case}: kind");
+    assert_eq!(err.kind(), ErrorKind::QuotaExceeded, "{case}: kind");
+    assert_eq!(err.retryable(), want.retryable, "{case}: retryable");
+    assert_eq!(err.status(), Some(want.status), "{case}: status");
+    assert_eq!(err.message(), CAPPED_MESSAGE, "{case}: message");
+    assert!(err.retry_after().is_none(), "{case}: no retry_after");
 }
 
 /// A served `bot` read key by key off the typed detail rather than off a
@@ -282,7 +277,77 @@ async fn one_bad_address_does_not_lose_the_rest_of_the_batch() {
         assert_eq!(err.kind().as_str(), case.expect.error_kinds[ip], "{ip}");
     }
     let good = got["1.1.1.1"].as_ref().expect("the good address should still have answered");
-    assert!(!good.is_vpn);
+    assert_eq!(good.is_vpn, Some(false));
+}
+
+/// An entry answered with `cap_reached` true is that entry's error, carrying its
+/// answer, and the batch returns with the other entry served.
+#[tokio::test]
+async fn a_capped_entry_is_that_entrys_error() {
+    let data = corpus::load();
+    let case = data.batch_case("a-capped-entry-is-that-entrys-error");
+    let stub = Stub::start(served_routes(case)).await;
+    let client = stub.client().build().expect("build");
+
+    let got = client.lookup_batch(&case.input, BatchOptions::new()).await;
+
+    assert_eq!(got.keys().cloned().collect::<Vec<_>>(), case.expect.keys);
+    assert_eq!(stub.count(), case.expect.http_requests.expect("httpRequests"));
+    assert_capped_entries(case, &got);
+    for ip in case.input.iter().filter(|ip| !case.expect.error_keys.contains(ip)) {
+        let served = got[ip].as_ref().unwrap_or_else(|e| panic!("{ip}: {e}"));
+        assert_eq!(served.cap_reached, Some(false), "{ip}: a served entry");
+    }
+}
+
+/// The cache holds a capped answer, and every hit raises again.
+#[tokio::test]
+async fn a_capped_answer_raises_again_from_cache() {
+    let data = corpus::load();
+    let case = data.batch_case("a-capped-answer-raises-again-from-cache");
+    let stub = Stub::start(served_routes(case)).await;
+    let client = stub.client().build().expect("build");
+
+    let mut calls = 0;
+    for _ in 0..case.repeat.unwrap_or(1) {
+        let got = client.lookup_batch(&case.input, BatchOptions::new()).await;
+        assert_capped_entries(case, &got);
+        calls += 1;
+    }
+    assert!(case.expect.every_call_raises, "the case says every call raises");
+    assert!(calls >= 2, "the case repeats the call");
+    assert_eq!(stub.count(), case.expect.http_requests.expect("httpRequests"));
+    // The lookup of the same address raises from the same cached answer, and the
+    // 60 seconds the case caps its life at are src/client/tests.rs's.
+    assert_eq!(case.expect.max_ttl_seconds, Some(60));
+    for ip in &case.expect.error_keys {
+        let err = client.lookup(ip).await.expect_err("a cached capped answer raises");
+        assert_eq!(err.kind(), ErrorKind::QuotaExceeded, "{ip}");
+    }
+    assert_eq!(stub.count(), case.expect.http_requests.expect("httpRequests"));
+}
+
+fn served_routes(case: &corpus::BatchCase) -> Vec<(String, Route)> {
+    case.served.iter().map(|(ip, body)| (format!("/{ip}"), Route::ok(body.to_string()))).collect()
+}
+
+fn assert_capped_entries(
+    case: &corpus::BatchCase,
+    got: &indexmap::IndexMap<String, Result<Lookup, Error>>,
+) {
+    for ip in &case.expect.error_keys {
+        let err = got[ip].as_ref().expect_err(&format!("{ip} should carry its error"));
+        assert_eq!(err.kind().as_str(), case.expect.error_kinds[ip], "{ip}");
+        assert_eq!(err.retryable(), case.expect.error_retryable.get(ip).copied().unwrap_or(false));
+        if let Some(status) = case.expect.error_status.get(ip) {
+            assert_eq!(err.status(), Some(*status), "{ip}: status");
+        }
+        assert_eq!(err.message(), CAPPED_MESSAGE, "{ip}: message");
+        let result = err.result().unwrap_or_else(|| panic!("{ip}: the error carries no result"));
+        assert_eq!(&result.ip, case.expect.error_result_ip.get(ip).unwrap_or(ip), "{ip}: result");
+        assert_eq!(result.cap_reached, Some(true), "{ip}: result.cap_reached");
+        assert_eq!(result.is_vpn, None, "{ip}: the basics have no is_vpn");
+    }
 }
 
 #[tokio::test]

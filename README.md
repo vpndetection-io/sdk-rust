@@ -21,20 +21,34 @@ Requires Rust 1.85 or newer. Everything is `async` and runs on tokio.
 **No API key needed to try.** The free plan answers each address's first lookups of the day without one, with `ip`, `is_vpn`, Tor and relay detection, `is_anycast`, `hostname` (the reverse DNS name), country-level `location` and `asn` with the AS's country and RPKI status but without its `type`. A free API key answers your organization's first lookups each day with every field, and the basics with no cap. The Data plan answers every field on every lookup.
 
 ```rust
-use vpndetection::Client;
+use vpndetection::{Client, ErrorKind};
 
 let client = Client::new()?;
 
-let result = client.lookup("45.83.91.1").await?;
-println!("{}", result.is_vpn);                  // true
-println!("{:?}", result.is_anycast);            // Some(false): not an anycast address
-if let Some(location) = result.location.as_deref() {
-    println!("{}", location.country);           // the ISO 3166 country code
-}
-if let Some(asn) = result.asn.as_deref() {
-    println!("{}", asn.name);                   // who runs the announcing network
+match client.lookup("45.83.91.1").await {
+    Ok(result) => {
+        println!("{:?}", result.is_vpn);            // Some(true)
+        println!("{:?}", result.is_anycast);        // Some(false): not an anycast address
+        if let Some(location) = result.location.as_deref() {
+            println!("{}", location.country);       // the ISO 3166 country code
+        }
+        if let Some(asn) = result.asn.as_deref() {
+            println!("{}", asn.name);               // who runs the announcing network
+        }
+    }
+    // The allowance is used up: the day's free lookups, or, with a key, your
+    // organization's lookups with every field. The answer then has the basics only.
+    Err(err) if err.kind() == ErrorKind::QuotaExceeded => {
+        println!("{err}");
+        if let Some(basics) = err.result() {
+            println!("{}", basics.ip);              // the basics, which the error carries
+        }
+    }
+    Err(err) => return Err(err.into()),
 }
 ```
+
+An answer with the basics only never reads as a full one: a key past its organization's allowance (a free key's full lookups for the UTC day, a paid key's quota or overage cap) fails the call with `quota_exceeded`, whose `result()` is that answer. See [Errors](#errors).
 
 ### With an API key
 
@@ -46,7 +60,7 @@ let client = Client::builder()
     .build()?;
 
 let result = client.lookup("45.83.91.1").await?;
-println!("{}", result.is_vpn);                  // true
+println!("{:?}", result.is_vpn);                // Some(true)
 println!("{:?}", result.is_hosting);            // Some(true), on a paid plan
 
 if let Some(vpn) = result.vpn.as_deref() {
@@ -136,13 +150,13 @@ let results = client
 
 for (ip, result) in &results {
     match result {
-        Ok(result) => println!("{ip}: {}", result.is_vpn),
+        Ok(result) => println!("{ip}: {:?}", result.is_vpn),
         Err(err) => eprintln!("{ip}: {err}"),
     }
 }
 ```
 
-Results are keyed by address and in the order you first listed each one, so duplicates in your list collapse into a single entry and one address failing never loses the rest: it carries its error as its value, with the status the API would have given that address on its own.
+Results are keyed by address and in the order you first listed each one, so duplicates in your list collapse into a single entry and one address failing never loses the rest: it carries its error as its value, with the status the API would have given that address on its own. An entry answered with the basics only because your organization's allowance is used is that entry's `quota_exceeded` error, with the answer as its `result()`.
 
 There's no limit on how many addresses you pass. How many chunks are in flight at once, how many times a failed chunk is retried, and how long each attempt may take are configurable per call:
 
@@ -163,11 +177,13 @@ Answers are cached by default, so repeat lookups of the same address are free:
 let client = Client::new()?;
 
 let result = client.lookup("45.83.91.1").await?;
-println!("{}", result.is_vpn);    // true, API request
+println!("{:?}", result.is_vpn);    // Some(true), API request
 
 let result2 = client.lookup("45.83.91.1").await?;
-println!("{}", result2.is_vpn);   // true, no API request, result was cached
+println!("{:?}", result2.is_vpn);   // Some(true), no API request, result was cached
 ```
+
+An answer with the basics only is cached for 60 seconds at most, and each lookup of it within that time fails with `quota_exceeded` again, without a request.
 
 You can change the default cache variables (max size, TTL, etc) on initialization, or even disable it:
 
@@ -185,7 +201,7 @@ Private, loopback, link-local, documentation and multicast addresses (and their 
 ```rust
 let result = client.lookup("192.168.1.1").await?;
 result.is_bogon;   // true, this answer was computed rather than served
-result.is_vpn;     // false
+result.is_vpn;     // Some(false)
 ```
 
 Because the answer is computed rather than served, it always carries every field, whatever plan you are on. Do not read your plan's shape off a private address.
@@ -211,7 +227,7 @@ Failures return a `vpndetection::Error` carrying a `kind()` and a `retryable()` 
 use vpndetection::ErrorKind;
 
 match client.lookup("1.1.1.1").await {
-    Ok(result) => println!("{}", result.is_vpn),
+    Ok(result) => println!("{:?}", result.is_vpn),
     Err(err) => println!("{} {}", err.kind(), err.retryable()),
 }
 ```
@@ -219,6 +235,8 @@ match client.lookup("1.1.1.1").await {
 `kind()` is one of `BadRequest`, `Unauthorized`, `Forbidden`, `RateLimited`, `QuotaExceeded`, `ServerError`, `Network` or `Io`, the last of which is a database transfer that could not be written or that ended early.
 
 Note that `RateLimited` and `QuotaExceeded` both arrive as HTTP 429 and are not the same thing. A rate limit is when the API faces extreme traffic bursts and so retrying later works; but a spent quota needs your allowance raised or the window to roll over. The library retries rate limits for you, but not if your quota is exceeded.
+
+A `QuotaExceeded` also arrives as an answer, with status 200. A key past its organization's allowance is still answered, with the basics and `cap_reached` true: a free key's full lookups for the UTC day, a paid key's quota with overage off, or its overage cap. The call fails with `quota_exceeded`, never retried, so an integration that reads the answer cannot run on without the fields it was built on without anyone noticing. `err.result()` is the answer, with the basics, `is_vpn` and the network's `type` absent, and a batch entry's value is that error. No option turns this off: catching the error is the one way to carry on. A private address and a lookup with no key never raise it.
 
 ### Database downloads
 
@@ -311,7 +329,7 @@ Each redirect URI must be https on a public host name, or http on a loopback add
 `rustls` is the default, so the crate builds with no system libraries at all. If you would rather link the platform's TLS, or you already depend on `reqwest` with its own defaults and want one backend rather than two:
 
 ```toml
-vpndetection = { version = "6", default-features = false, features = ["native-tls"] }
+vpndetection = { version = "7", default-features = false, features = ["native-tls"] }
 ```
 
 ### Calling from synchronous code
@@ -326,14 +344,13 @@ let result = runtime.block_on(client.lookup("45.83.91.1"))?;
 
 ### Absent is not false
 
-The free plan's basics leave out `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, the carrier, satellite and service flags, `bot`, `user_agent`, `company` and `abuse`, the network's `type` in `asn` among the paid members of the shared objects, and of the detail behind each flag they answer only Tor's and relay's. A free-plan key's answer carries `trial_expired`: false while your organization's lookups for the UTC day answer every field, true once those are used up and the answer has the basics, without `is_vpn` as well. A paid key's carries `cap_reached`, true once its organization's overage cap is reached and the answer has the basics and `is_vpn`. Every field beyond `ip` is an `Option`, because your key decides which of them the API sends, except `is_vpn`, a `bool` that reads `false` when the answer leaves it out, and `asn.type`, a `String` that reads empty then; the next major makes them an `Option`. When `trial_expired` is true, a `false` `is_vpn` means "not in this answer", never "not a VPN". `None` means "not in your plan", which is not the same answer as `Some(false)`, which means "checked, and no".
+The free plan's basics leave out `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, the carrier, satellite and service flags, `bot`, `user_agent`, `company` and `abuse`, the network's `type` in `asn` among the paid members of the shared objects, and of the detail behind each flag they answer only Tor's and relay's. Every answer to a key carries `cap_reached`: false while the answer has every field, true once your organization's allowance is used (a free key's full answers for the UTC day, a paid key's quota or overage cap) and the answer has the basics, without `is_vpn` and the network's `type`. That answer fails the call with `quota_exceeded` and rides on the error's `result()`. Every field beyond `ip` is an `Option`, because your key decides which of them the API sends, `is_vpn` and `asn.type` included, so an answer with the basics never reads `false` or `""` for them. `None` means "not in your plan", which is not the same answer as `Some(false)`, which means "checked, and no".
 
 ```rust
 result.is_hosting.unwrap_or(false);   // when you only want the flag
 result.is_hosting.is_none();          // on the free plan: not in your plan
-result.asn.as_deref().map(|asn| asn.r#type.is_empty()); // Some(true) on the free plan: not in your plan
-result.trial_expired == Some(true); // a free-plan key's full answers for the day are used up: is_vpn is not in this answer
-result.cap_reached == Some(true);   // a paid key past its overage cap
+result.asn.as_deref().map(|asn| asn.r#type.is_none()); // Some(true) on the free plan: not in your plan
+result.cap_reached == Some(false);    // a key's full answer; a capped one never reaches here
 ```
 
 ## Other Libraries

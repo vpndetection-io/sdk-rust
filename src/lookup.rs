@@ -1,8 +1,8 @@
 use std::ops::Deref;
 
-use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
+use crate::error::Error;
 use crate::models::LookupResponse;
 
 /// What a lookup answers.
@@ -11,14 +11,12 @@ use crate::models::LookupResponse;
 /// could not check", so `None` and `Some(false)` are genuinely different
 /// answers: `None` is "not in your plan", `Some(false)` is "checked, and no".
 /// This is the single most important semantic in the library, and it is why
-/// every tier-gated flag is an `Option<bool>` rather than a `bool`.
-///
-/// Two members are the exception, kept the types they have always had. The
-/// network's `asn.type` is a paid plan's, and an answer that leaves it out reads
-/// `""`. `is_vpn` is left out of a free key's answer past its organization's full
-/// answers for the day, whose `trial_expired` is true, and reads `false` then:
-/// "not in this answer", never "not a VPN". The next major makes them an
-/// `Option<String>` and an `Option<bool>`.
+/// every tier-gated flag is an `Option<bool>` rather than a `bool`. `is_vpn`
+/// and the network's `asn.type` are options too: an answer with the basics
+/// only, which is what a key past its organization's allowance gets, carries
+/// neither, and reads `None`, never `false` or `""`. That answer is never
+/// returned: the call fails with [`Error::Capped`], whose [`Error::result`] is
+/// it.
 ///
 /// A detail object that is present but empty means the flag above it is false,
 /// as does an empty `web` list.
@@ -34,9 +32,7 @@ pub struct Lookup {
     /// carries the API's own `is_bogon`, and this reads it.
     pub is_bogon: bool,
 
-    /// The answer as it was served, with the wire's own optionality intact but
-    /// for `asn.type`, which reads `""` when it left it out, and `is_vpn`, which
-    /// reads `false`.
+    /// The answer as it was served, with the wire's own optionality intact.
     pub answer: LookupResponse,
 }
 
@@ -46,53 +42,36 @@ impl Lookup {
     }
 }
 
-/// The members some answers leave out, held at the type they have always had
-/// until the next major, as JSON pointers into the wire answer: the AS's type,
-/// a paid plan's, and the verdict, which a free key's answer past its day's
-/// full answers lacks. The generator reads each as required.
-pub(crate) const HELD: [&str; 2] = ["/asn/type", "/is_vpn"];
-
-/// A [`Lookup`] and which held members its wire answer left out. The public
-/// type reads those `""` or `false`; the middleware reads them as absent, which
-/// is what makes a condition on one report the plan gap instead of reading an
-/// empty value. It is what the cache and the requests in flight hold, so a
-/// cached answer keeps what the wire said.
+/// A [`Lookup`] as the cache and the requests in flight hold it, whether or not
+/// its answer is a capped one: the answer is raised where it leaves the client,
+/// so a cached capped answer raises again on every hit.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Served {
     pub(crate) lookup: Lookup,
-    pub(crate) absent: Vec<&'static str>,
 }
 
 impl Served {
-    /// An answer computed here, which carries every member.
-    pub(crate) fn whole(lookup: Lookup) -> Self {
-        Self { lookup, absent: Vec::new() }
+    /// An answer computed here, such as a bogon's.
+    pub(crate) fn new(lookup: Lookup) -> Self {
+        Self { lookup }
     }
 
     pub(crate) fn from_value(wire: serde_json::Value) -> Result<Self, serde_json::Error> {
-        let absent = HELD.into_iter().filter(|member| wire.pointer(member).is_none()).collect();
-        let answer = serde_json::from_value::<LookupResponse>(wire)?;
-        Ok(Self { lookup: Lookup::served(answer), absent })
+        serde_json::from_value(wire)
     }
 
-    /// The answer as the wire served it: JSON that leaves out each held member
-    /// the wire left out.
-    pub(crate) fn wire(&self) -> serde_json::Value {
-        let mut wire = serde_json::to_value(&self.lookup.answer).unwrap_or(serde_json::Value::Null);
-        for path in &self.absent {
-            let Some((parent, member)) = path.rsplit_once('/') else { continue };
-            if let Some(members) = wire.pointer_mut(parent).and_then(|at| at.as_object_mut()) {
-                members.remove(member);
-            }
+    /// The answer, or [`Error::Capped`] carrying it when `cap_reached` is true.
+    pub(crate) fn raised(self) -> Result<Self, Error> {
+        if self.lookup.answer.cap_reached == Some(true) {
+            return Err(Error::Capped { result: Box::new(self.lookup) });
         }
-        wire
+        Ok(self)
     }
 }
 
 impl<'de> Deserialize<'de> for Served {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let wire = serde_json::Value::deserialize(deserializer)?;
-        Self::from_value(wire).map_err(D::Error::custom)
+        LookupResponse::deserialize(deserializer).map(|answer| Self::new(Lookup::served(answer)))
     }
 }
 

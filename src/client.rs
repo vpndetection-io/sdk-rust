@@ -23,10 +23,11 @@ pub const DEFAULT_BASE_URL: &str = "https://api.vpndetection.io";
 
 const DEFAULT_CACHE_CAPACITY: u64 = 10_000;
 const DEFAULT_CACHE_TTL: Duration = Duration::from_secs(60 * 60);
-/// The longest an answer marked `trial_expired` or `cap_reached` is cached. It
-/// can change as soon as the organization's day, plan or cap does, so the
-/// client's TTL would keep serving it long after; not caching it at all would
-/// send every repeat of a busy address to the API.
+/// The longest an answer marked `cap_reached` is cached. It can change as soon
+/// as the organization's day, plan or cap does, so the client's TTL would keep
+/// serving it long after; not caching it at all would send every repeat of a
+/// busy address to the API. Each hit raises again, so a busy capped address
+/// costs one request a minute, never one per call.
 const REDUCED_ANSWER_TTL: Duration = Duration::from_secs(60);
 const DEFAULT_CONCURRENCY: usize = 8;
 const DEFAULT_RETRIES: u32 = 2;
@@ -98,6 +99,12 @@ impl Client {
     /// (`::ffff:8.8.8.8`) is the IPv4 address it carries: judged, sent and cached
     /// as that, so the answer names `8.8.8.8`.
     ///
+    /// An answer with `cap_reached` true, the basics only, fails the call with
+    /// [`Error::Capped`], never retried: its kind is
+    /// [`ErrorKind::QuotaExceeded`] and [`Error::result`] is the answer, so a
+    /// caller that catches it still has the basics. A cached one fails again on
+    /// every hit.
+    ///
     /// With [`LookupOptions::user_agent`], the answer is cached and shared on
     /// the address and that agent together: apart from the address's plain
     /// answer and from another agent's. A bogon's answer carries no `user_agent`.
@@ -113,19 +120,25 @@ impl Client {
         self.lookup_served(ip, opts).await.map(|served| served.lookup)
     }
 
-    /// [`Client::lookup_with`], with which held members the wire left out
-    /// beside the answer, for the middleware.
+    /// [`Client::lookup_with`], for the middleware, which reads the answer as
+    /// the call raises it.
     pub(crate) async fn lookup_served(
         &self,
         ip: &str,
         opts: LookupOptions,
     ) -> Result<Served, Error> {
+        self.lookup_answered(ip, opts).await.and_then(Served::raised)
+    }
+
+    /// One address's answer as the cache and the flights hold it, a capped one
+    /// included: it is raised where it leaves the client.
+    async fn lookup_answered(&self, ip: &str, opts: LookupOptions) -> Result<Served, Error> {
         let timeout = self.call_timeout(opts.timeout)?;
         let retries = opts.retries.unwrap_or(self.0.retries);
         let carried = unmapped(ip);
         let ip: &str = &carried;
         if is_bogon(ip) {
-            return Ok(Served::whole(bogon_lookup(ip)));
+            return Ok(Served::new(bogon_lookup(ip)));
         }
         let agent = opts.agent();
         let Some(cache) = &self.0.cache else {
@@ -198,7 +211,7 @@ impl Client {
             self.0.transport.get_json("/myip", &query, timeout)
         })
         .await?;
-        Ok(served.lookup)
+        served.raised().map(|served| served.lookup)
     }
 
     /// What this client's key is entitled to, and how much of it has been used.
@@ -301,7 +314,7 @@ impl Client {
         for ip in &unique {
             let address = &pairs[ip].ip;
             if is_bogon(address) {
-                answers.insert(ip.clone(), Ok(Served::whole(bogon_lookup(address))));
+                answers.insert(ip.clone(), Ok(Served::new(bogon_lookup(address))));
                 continue;
             }
             if let Some(cache) = &self.0.cache {
@@ -367,7 +380,7 @@ impl Client {
                         timeout: Some(timeout),
                         user_agent: pair.agent.clone(),
                     };
-                    self.lookup_served(&pair.ip, opts).await
+                    self.lookup_answered(&pair.ip, opts).await
                 }
             };
             answers.insert(ip, answer);
@@ -390,7 +403,7 @@ impl Client {
                 } else {
                     restate(answers.get(wire).expect("every address is answered"))
                 };
-                (ip, answer.map(|served| served.lookup))
+                (ip, answer.and_then(Served::raised).map(|served| served.lookup))
             })
             .collect()
     }
@@ -887,9 +900,8 @@ impl Retry for OauthError {
 }
 
 /// How long a cached answer lives: the client's TTL, or [`REDUCED_ANSWER_TTL`]
-/// when that is shorter and the answer is marked `trial_expired` or
-/// `cap_reached`. One policy for the cache, so a batch's entries live as a
-/// lookup's do.
+/// when that is shorter and the answer is marked `cap_reached`. One policy for
+/// the cache, so a batch's entries live as a lookup's do.
 struct AnswerLife {
     ttl: Duration,
     #[cfg(test)]
@@ -899,7 +911,7 @@ struct AnswerLife {
 impl AnswerLife {
     fn of(&self, answer: &Served) -> Duration {
         let answer = &answer.lookup;
-        let reduced = answer.trial_expired == Some(true) || answer.cap_reached == Some(true);
+        let reduced = answer.cap_reached == Some(true);
         if reduced { self.ttl.min(REDUCED_ANSWER_TTL) } else { self.ttl }
     }
 }

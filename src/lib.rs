@@ -11,13 +11,33 @@
 //!
 //! ```no_run
 //! # async fn run() -> Result<(), vpndetection::Error> {
+//! use vpndetection::ErrorKind;
+//!
 //! let client = vpndetection::Client::new()?;
 //!
-//! let result = client.lookup("45.83.91.1").await?;
-//! println!("{}", result.is_vpn);
+//! match client.lookup("45.83.91.1").await {
+//!     Ok(result) => println!("{:?}", result.is_vpn),
+//!     // The organization's lookups with every field are used: this answer has
+//!     // the basics, which the error carries.
+//!     Err(err) if err.kind() == ErrorKind::QuotaExceeded && err.result().is_some() => {
+//!         println!("{}", err.result().map_or(String::new(), |r| r.ip.clone()));
+//!     }
+//!     Err(err) => return Err(err),
+//! }
 //! # Ok(())
 //! # }
 //! ```
+//!
+//! # A capped answer raises
+//!
+//! A key past its organization's allowance (a free key's full lookups for the
+//! UTC day, a paid key's quota with overage off, or its overage cap) is still
+//! answered, with the basics and `cap_reached` true. Such an answer fails the
+//! call: [`Error::Capped`], whose [`Error::kind`] is [`ErrorKind::QuotaExceeded`]
+//! and whose [`Error::result`] is the answer, the basics included. It is never
+//! retried, a cached one fails again on every hit, a batch entry's value is it,
+//! and no option turns it off: catching it is the one way to carry on. A bogon
+//! and an answer to no key never raise it.
 //!
 //! # Absent is not false
 //!
@@ -25,12 +45,8 @@
 //! them the API sends. `None` means "not in your plan", which is a different
 //! answer from `Some(false)`. Read the option itself wherever that matters, or
 //! `unwrap_or(false)` when all you want to know is whether an address is
-//! flagged. Two members stay the types they have always had until the next
-//! major makes them an `Option`: the network's `asn.type`, a paid plan's, a
-//! `String` that reads empty when your plan leaves it out, and `is_vpn`, a
-//! `bool` that a free key's answer past its organization's full answers for the
-//! day leaves out, when `trial_expired` is true. It reads `false` then, which
-//! means "not in this answer", never "not a VPN".
+//! flagged. `is_vpn` and the network's `asn.type` are options too, so an answer
+//! with the basics only never reads `false` or `""` for them.
 //!
 //! # Async only
 //!

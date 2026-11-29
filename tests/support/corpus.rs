@@ -100,6 +100,12 @@ pub struct LookupExpect {
     pub dcproxy: Option<Value>,
     pub pubproxy: Option<Value>,
     pub bot: Option<Value>,
+    /// The call raises this error: an answer with `cap_reached` true.
+    #[serde(default)]
+    pub raises: Option<Raises>,
+    /// Members the raised answer must not carry, as dotted wire names.
+    #[serde(default, rename = "heldAbsent")]
+    pub held_absent: Vec<String>,
     pub location: Option<Value>,
     pub asn: Option<Value>,
     pub carrier: Option<Value>,
@@ -112,6 +118,13 @@ pub struct LookupExpect {
     pub company: Option<Value>,
     pub hostname: Option<Value>,
     pub abuse: Option<Value>,
+}
+
+#[derive(Deserialize)]
+pub struct Raises {
+    pub kind: String,
+    pub retryable: bool,
+    pub status: u16,
 }
 
 #[derive(Deserialize)]
@@ -138,6 +151,9 @@ pub struct ErrorExpect {
 pub struct BatchCase {
     pub name: String,
     pub input: Vec<String>,
+    /// The body the API serves for each address, where a case serves its own.
+    #[serde(default)]
+    pub served: HashMap<String, Value>,
     #[serde(default)]
     pub repeat: Option<u32>,
     pub expect: BatchExpect,
@@ -157,6 +173,17 @@ pub struct BatchExpect {
     pub key_count: Option<usize>,
     #[serde(default, rename = "errorKinds")]
     pub error_kinds: std::collections::HashMap<String, String>,
+    #[serde(default, rename = "errorRetryable")]
+    pub error_retryable: HashMap<String, bool>,
+    #[serde(default, rename = "errorStatus")]
+    pub error_status: HashMap<String, u16>,
+    /// The `ip` of the answer an entry's error carries as its `result`.
+    #[serde(default, rename = "errorResultIp")]
+    pub error_result_ip: HashMap<String, String>,
+    #[serde(default, rename = "everyCallRaises")]
+    pub every_call_raises: bool,
+    #[serde(default, rename = "maxTtlSeconds")]
+    pub max_ttl_seconds: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -170,6 +197,40 @@ pub struct Middleware {
     pub conditions: Vec<ConditionCase>,
     #[serde(rename = "invalidConditions")]
     pub invalid_conditions: Vec<InvalidConditionCase>,
+    pub capped: CappedCase,
+}
+
+/// A capped lookup, as the middleware answers it.
+#[derive(Deserialize)]
+pub struct CappedCase {
+    pub why: String,
+    pub body: Value,
+    pub condition: Value,
+    pub expect: CappedExpect,
+}
+
+#[derive(Deserialize)]
+pub struct CappedExpect {
+    #[serde(rename = "failOpen")]
+    pub fail_open: CappedOutcome,
+    #[serde(rename = "failClosed")]
+    pub fail_closed: CappedOutcome,
+    pub log: CappedLog,
+}
+
+#[derive(Deserialize)]
+pub struct CappedOutcome {
+    pub passes: bool,
+    #[serde(default)]
+    pub attached: Option<bool>,
+}
+
+#[derive(Deserialize)]
+pub struct CappedLog {
+    pub level: String,
+    pub names: String,
+    #[serde(rename = "atMostPerSeconds")]
+    pub at_most_per_seconds: u64,
 }
 
 /// The crawler terms an `allow_bots` middleware matches an agent against, and

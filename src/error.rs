@@ -2,6 +2,12 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::lookup::Lookup;
+
+/// What a capped answer's error says: no figure, no plan.
+pub(crate) const CAPPED_MESSAGE: &str =
+    "the organization's lookups with every field are used; this answer has the basics";
+
 /// What every failure from this crate is.
 ///
 /// Match on [`Error::kind`] to branch, or ask [`Error::retryable`] whether
@@ -30,6 +36,19 @@ pub enum Error {
     /// [`std::io::ErrorKind`] is what tells those apart.
     Io(std::io::Error),
 
+    /// The API answered, and the answer has the basics only: `cap_reached` is
+    /// true because the organization's lookups with every field are used (a
+    /// free key's for the UTC day, a paid key's quota or overage cap). The kind
+    /// is [`ErrorKind::QuotaExceeded`], the status is 200 and it is never
+    /// retried, since asking again changes nothing until the allowance does.
+    /// [`Error::result`] is the answer, the basics included: catching this error
+    /// is the one way to carry on with it. A bogon and an answer to no key never
+    /// raise it.
+    Capped {
+        /// The answer, with `cap_reached` true.
+        result: Box<Lookup>,
+    },
+
     /// The client was asked for something it cannot do, before any request was
     /// sent: an unusable base URL, or a cache sized at zero.
     Config(String),
@@ -47,6 +66,9 @@ impl std::fmt::Display for Error {
             Self::Api { kind, message, status, .. } => {
                 write!(f, "vpndetection: {kind} (HTTP {status}): {message}")
             }
+            Self::Capped { .. } => {
+                write!(f, "vpndetection: {} (HTTP 200): {CAPPED_MESSAGE}", ErrorKind::QuotaExceeded)
+            }
             Self::Network(_) => write!(f, "vpndetection: network: {}", self.message()),
             Self::Io(e) => write!(f, "vpndetection: io: {e}"),
             Self::Config(m) => write!(f, "vpndetection: {m}"),
@@ -59,7 +81,7 @@ impl std::error::Error for Error {
         match self {
             Self::Network(e) => Some(e),
             Self::Io(e) => Some(e),
-            Self::Api { .. } | Self::Config(_) => None,
+            Self::Api { .. } | Self::Capped { .. } | Self::Config(_) => None,
         }
     }
 }
@@ -122,6 +144,7 @@ impl Error {
     pub fn kind(&self) -> ErrorKind {
         match self {
             Self::Api { kind, .. } => *kind,
+            Self::Capped { .. } => ErrorKind::QuotaExceeded,
             Self::Network(_) => ErrorKind::Network,
             Self::Io(_) => ErrorKind::Io,
             Self::Config(_) => ErrorKind::BadRequest,
@@ -147,6 +170,7 @@ impl Error {
     pub fn message(&self) -> String {
         match self {
             Self::Api { message, .. } => message.clone(),
+            Self::Capped { .. } => CAPPED_MESSAGE.to_owned(),
             // reqwest names a timeout only in its source chain, which a batch
             // entry restating this error does not keep.
             Self::Network(e) if e.is_timeout() => format!("timed out: {e}"),
@@ -160,6 +184,16 @@ impl Error {
     pub fn status(&self) -> Option<u16> {
         match self {
             Self::Api { status, .. } if *status != 0 => Some(*status),
+            Self::Capped { .. } => Some(200),
+            _ => None,
+        }
+    }
+
+    /// The answer a capped lookup came with: the basics, with `cap_reached` true.
+    /// `None` for every other error.
+    pub fn result(&self) -> Option<&Lookup> {
+        match self {
+            Self::Capped { result } => Some(result),
             _ => None,
         }
     }
@@ -196,6 +230,9 @@ impl Error {
     /// failure is restated as an API-shaped error with the same kind, message
     /// and retry advice; a transport failure keeps `status()` at `None`.
     pub(crate) fn restated(&self) -> Self {
+        if let Self::Capped { result } = self {
+            return Self::Capped { result: result.clone() };
+        }
         Self::Api {
             kind: self.kind(),
             message: self.message(),
