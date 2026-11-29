@@ -57,7 +57,7 @@ pub(crate) fn bogon_lookup(ip: &str) -> Lookup {
         answer: LookupResponse {
             ip: ip.to_owned(),
             is_bogon: Some(true),
-            is_vpn: false,
+            is_vpn: Some(false),
             is_hosting: Some(false),
             is_relay: Some(false),
             is_tor: Some(false),
@@ -105,7 +105,12 @@ pub(crate) fn bogon_lookup(ip: &str) -> Lookup {
                 last_changed: empty(),
                 ..Location::default()
             })),
-            asn: Some(Box::new(Asn { country: empty(), rpki_status: empty(), ..Asn::default() })),
+            asn: Some(Box::new(Asn {
+                r#type: empty(),
+                country: empty(),
+                rpki_status: empty(),
+                ..Asn::default()
+            })),
             company: Some(Box::new(Company {
                 r#type: empty(),
                 country: empty(),
@@ -124,9 +129,7 @@ pub(crate) fn bogon_lookup(ip: &str) -> Lookup {
             })),
             // Only an answer to a lookup that sent a user agent carries it.
             user_agent: None,
-            // Only a free-plan key's answers carry it, and a bogon is answered here.
-            trial_expired: None,
-            // Only a paid key's answers carry it, and a bogon is answered here.
+            // Only an answer to a key carries it, and a bogon is answered here.
             cap_reached: None,
         },
     }
