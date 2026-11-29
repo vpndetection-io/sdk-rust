@@ -18,13 +18,14 @@ use std::collections::HashSet;
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value as Json;
 
 pub use condition::{Bound, Condition, ConditionError, Conditions, Value, from_json};
 pub use selectors::{IpSelector, RequestView, framework_ip, header, xff};
 
+use crate::error::CAPPED_MESSAGE;
 use crate::{Client, Error, LookupOptions, Verdict, is_bogon};
 
 /// Defaults set for a request path rather than for a script: failing open
@@ -43,6 +44,9 @@ const AGENTS_TTL: Duration = Duration::from_secs(60 * 60);
 /// How many addresses are remembered at once.
 const AGENTS_ADDRESSES: u64 = 10_000;
 
+/// How often a capped lookup is logged, at most, per middleware.
+const CAPPED_LOG_EVERY: Duration = Duration::from_secs(60);
+
 /// Whether a `User-Agent` names a crawler, the only kind of agent whose verdict
 /// can be `verified` or `spoofed`. It errs toward a match, which costs a lookup.
 pub fn names_crawler(agent: &str) -> bool {
@@ -59,7 +63,7 @@ pub enum OnMissingField {
     Ignore,
 }
 
-/// Where warnings go. Defaults to `eprintln!`.
+/// Where warnings and errors go. Defaults to `eprintln!`.
 pub type Warn = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// How a middleware behaves.
@@ -67,10 +71,16 @@ pub type Warn = Arc<dyn Fn(&str) + Send + Sync>;
 /// Everything is optional except that you almost certainly want an
 /// [`Options::api_key`] on a paid plan: without one a lookup leaves out the
 /// hosting, CDN and proxy flags, `is_bot` and the AS's `type`, and a condition
-/// on one is reported missing by its path, never matched. A free key past its
-/// organization's full answers for the day gets no `is_vpn` either, and a
-/// condition on it is reported the same way.
+/// on one is reported missing by its path, never matched.
+///
+/// A capped lookup, whose answer has the basics only because the organization's
+/// lookups with every field are used, is a failed lookup here: the client raises
+/// [`Error::Capped`], so the request is let through with nothing attached and
+/// no condition is evaluated, or refused with [`Options::fail_closed`]. It is
+/// logged as an error, naming `quota_exceeded`, at most once a minute per
+/// middleware ([`Options::on_error`]).
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct Options {
     /// An existing client to use. Prefer this if you already hold one: two
     /// clients mean two caches, and a cache is per instance because two keys
@@ -94,7 +104,8 @@ pub struct Options {
     /// What to block on. Leave it empty to only enrich the request.
     pub block_condition: Option<Conditions>,
 
-    /// Block when the lookup itself fails. Our outage should not become yours.
+    /// Block when the lookup itself fails, a capped one included. Our outage
+    /// should not become yours.
     pub fail_closed: bool,
 
     /// Send the request's own `User-Agent` header with its lookup when it
@@ -104,15 +115,18 @@ pub struct Options {
     /// verdict could only be `not_bot`. One address is looked up with at most
     /// [`MAX_AGENTS_PER_ADDRESS`] crawler agents an hour: past those its lookup
     /// sends none, and a request passes as a crawler only where the answer's
-    /// `bot.verified` is true. A keyless client, or a free key past its
-    /// organization's full answers for the day, is never answered a verdict, so nothing is let through and
-    /// [`Options::on_missing_field`] says so once. Off by default, so the cache
+    /// `bot.verified` is true. A keyless client is never answered a verdict, so
+    /// nothing is let through and [`Options::on_missing_field`] says so once. Off by default, so the cache
     /// holds one answer per address rather than one per agent.
     pub allow_bots: bool,
 
     pub on_missing_field: OnMissingField,
 
     pub on_warn: Option<Warn>,
+
+    /// Where an error goes: a capped lookup, at most once a minute per
+    /// middleware, naming `quota_exceeded`. Defaults to `eprintln!`.
+    pub on_error: Option<Warn>,
 }
 
 impl Default for Options {
@@ -129,6 +143,7 @@ impl Default for Options {
             allow_bots: false,
             on_missing_field: OnMissingField::default(),
             on_warn: None,
+            on_error: None,
         }
     }
 }
@@ -203,6 +218,12 @@ impl Options {
         self.on_warn = Some(warn);
         self
     }
+
+    #[must_use]
+    pub fn on_error(mut self, error: Warn) -> Self {
+        self.on_error = Some(error);
+        self
+    }
 }
 
 /// What a middleware attached to the request, whether or not it succeeded.
@@ -232,6 +253,9 @@ pub struct Core {
     on_missing_field: OnMissingField,
     on_warn: Option<Warn>,
     warned: Arc<Mutex<HashSet<String>>>,
+    on_error: Option<Warn>,
+    /// When a capped lookup was last logged, shared by every clone.
+    capped_logged: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Core {
@@ -267,6 +291,8 @@ impl Core {
             on_missing_field: options.on_missing_field,
             on_warn: options.on_warn,
             warned: Arc::new(Mutex::new(HashSet::new())),
+            on_error: options.on_error,
+            capped_logged: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -278,7 +304,9 @@ impl Core {
     /// Classify one request.
     ///
     /// A failed LOOKUP is not an error here: it lands on [`Lookup::error`] and
-    /// the request is let through. What CAN fail is a misconfiguration - a
+    /// the request is let through, or refused with [`Options::fail_closed`]. A
+    /// capped lookup is a failed one, [`Error::Capped`] on [`Lookup::error`]
+    /// with nothing attached and no condition evaluated. What CAN fail is a misconfiguration - a
     /// condition naming a member the plan does not serve, with
     /// [`OnMissingField::Fail`].
     pub async fn evaluate(&self, view: &RequestView<'_>) -> Result<Lookup, ConditionError> {
@@ -320,6 +348,9 @@ impl Core {
         let served = match self.client.lookup_served(&ip, lookup).await {
             Ok(served) => served,
             Err(error) => {
+                if let Error::Capped { .. } = error {
+                    self.log_capped(Instant::now());
+                }
                 return Ok(Lookup {
                     blocked: self.fail_closed,
                     ip: Some(ip),
@@ -333,8 +364,7 @@ impl Core {
         if agent.is_some() && !result.is_bogon && result.user_agent.is_none() {
             self.report(
                 "allow_bots sent the request's user agent, and the answer carries no user_agent \
-                 verdict, so no crawler is let through: a keyless client, or a free key past its \
-                 organization's full answers for the day, is never answered one"
+                 verdict, so no crawler is let through: a keyless client is never answered one"
                     .to_owned(),
             )?;
         }
@@ -355,7 +385,7 @@ impl Core {
                 // Only rendered when a condition exists: matching is by WIRE
                 // name, and rendering it for every request that never had a
                 // policy would be pure cost.
-                let answer = served.wire();
+                let answer = serde_json::to_value(&result.answer).unwrap_or(Json::Null);
                 // A request that sent no agent has no verdict to lack, whatever the plan serves.
                 let unsent: &[&str] =
                     if self.agents.is_some() && agent.is_none() { &["user_agent"] } else { &[] };
@@ -400,6 +430,37 @@ impl Core {
         }
         self.warn(&message);
         Ok(())
+    }
+
+    /// Logs a capped lookup as an error, unless one was logged within the last
+    /// minute: every request of a capped organization raises it, and one line
+    /// a minute is the loud signal a site that fails open gets.
+    fn log_capped(&self, now: Instant) {
+        let due = match self.capped_logged.lock() {
+            Ok(mut last) => {
+                let due =
+                    last.is_none_or(|at| now.saturating_duration_since(at) >= CAPPED_LOG_EVERY);
+                if due {
+                    *last = Some(now);
+                }
+                due
+            }
+            Err(_) => false,
+        };
+        if !due {
+            return;
+        }
+        let outcome = if self.fail_closed {
+            "requests are refused"
+        } else {
+            "requests are let through with no answer attached"
+        };
+        let message =
+            format!("a lookup raised quota_exceeded: {CAPPED_MESSAGE}. While it lasts, {outcome}.");
+        match &self.on_error {
+            Some(error) => error(&message),
+            None => eprintln!("[vpndetection] error: {message}"),
+        }
     }
 
     // A misconfiguration is the same on every request, so saying so once is a

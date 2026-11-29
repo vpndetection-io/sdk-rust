@@ -154,7 +154,7 @@ async fn enriches_without_blocking_when_no_condition_is_configured() {
     let found = Req::from(PUBLIC_IP).evaluate(&core).await.expect("evaluate");
 
     assert!(!found.blocked);
-    assert!(found.result.expect("a result").is_vpn);
+    assert_eq!(found.result.expect("a result").is_vpn, Some(true));
     assert_eq!(found.ip.as_deref(), Some(PUBLIC_IP));
 }
 
@@ -222,7 +222,7 @@ async fn a_condition_on_is_bot_blocks_a_bots_address() {
     }
 }
 
-/// The network's type is a paid plan's, held `String` and read empty when it is
+/// The network's type is a paid plan's, an `Option` that is `None` when it is
 /// absent: the core reads the wire, so on a free plan's answer a condition on it
 /// is a plan gap named by its path, on the first request and from the cache, and
 /// a type the answer serves is judged as served.
@@ -284,17 +284,16 @@ async fn a_condition_on_the_networks_type_reports_the_plan_gap_on_the_free_plan(
     assert!(!other.blocked, "another served type is judged as served");
 }
 
-/// `is_vpn` is left out of a free key's answer past its organization's full
-/// answers for the day, and the `bool` it has always been reads `false` there.
-/// The core reads the wire, so a condition on it is a plan gap, on the first
-/// request and from the cache, never a false: the request is not blocked, and
-/// an answer that does serve it is judged as served.
+/// An answer that leaves `is_vpn` out reads `None`. The core reads the wire, so a
+/// condition on it is a plan gap, on the first request and from the cache, never
+/// a false: the request is not blocked, and an answer that does serve it is
+/// judged as served.
 #[tokio::test]
-async fn a_condition_on_is_vpn_reports_the_plan_gap_past_the_days_full_answers() {
+async fn a_condition_on_an_is_vpn_the_answer_lacks_reports_the_plan_gap() {
     let stub = Stub::start([
-        answer(PUBLIC_IP, json!({ "is_relay": false, "is_tor": false, "trial_expired": true })),
-        answer("66.249.66.1", json!({ "is_vpn": true, "trial_expired": false })),
-        answer("66.249.66.2", json!({ "is_vpn": false, "trial_expired": false })),
+        answer(PUBLIC_IP, json!({ "is_relay": false, "is_tor": false })),
+        answer("66.249.66.1", json!({ "is_vpn": true })),
+        answer("66.249.66.2", json!({ "is_vpn": false })),
     ])
     .await;
     let (seen, warn) = warnings();
@@ -321,7 +320,7 @@ async fn a_condition_on_is_vpn_reports_the_plan_gap_past_the_days_full_answers()
     for _ in 0..2 {
         let found = Req::from(PUBLIC_IP).evaluate(&lenient).await.expect("evaluate");
         assert!(!found.blocked, "a verdict the answer lacks never matches");
-        assert!(!found.result.expect("a result").is_vpn, "the public type reads it false");
+        assert_eq!(found.result.expect("a result").is_vpn, None, "the public type reads it absent");
     }
     let reported = seen.lock().unwrap().clone();
     assert_eq!(reported.len(), 1, "warned once");
@@ -505,4 +504,74 @@ fn a_condition_read_from_json_is_the_one_written_in_rust() {
 fn a_condition_that_is_not_an_object_is_refused_rather_than_ignored() {
     assert!(from_json(&json!("is_vpn")).is_err());
     assert!(from_json(&json!([{ "is_vpn": true }, 7])).is_err());
+}
+
+/// A capped lookup is a failed lookup: nothing is attached and no condition is
+/// evaluated, so it fails open and `fail_closed` refuses it, and it is logged as
+/// an error naming `quota_exceeded`, once however many requests are capped. A
+/// request that is not capped logs nothing.
+#[tokio::test]
+async fn a_capped_lookup_is_a_failed_lookup() {
+    let data = corpus::load();
+    let case = data.middleware.capped;
+    assert_eq!(case.expect.log.level, "error");
+    assert_eq!(case.expect.log.at_most_per_seconds, 60);
+    let ip = case.body["ip"].as_str().expect("an ip").to_owned();
+    let condition = || from_json(&case.condition).expect("a readable condition");
+    let capped_stub = || async {
+        let mut served = case.body.clone();
+        served.as_object_mut().expect("an object").remove("ip");
+        Stub::start([answer(&ip, served)]).await
+    };
+    let logs = || {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&seen);
+        let log: vpndetection::middleware::Warn =
+            Arc::new(move |m: &str| sink.lock().unwrap().push(m.to_owned()));
+        (seen, log)
+    };
+
+    for (fail_closed, outcome) in
+        [(false, &case.expect.fail_open), (true, &case.expect.fail_closed)]
+    {
+        let stub = capped_stub().await;
+        let (errors, on_error) = logs();
+        let (warnings, on_warn) = warnings();
+        let core = serving(
+            &stub,
+            Options::new()
+                .block_condition(condition())
+                .fail_closed(fail_closed)
+                .on_error(on_error)
+                .on_warn(on_warn),
+        )
+        .await;
+
+        for round in 0..3 {
+            let found = Req::from(&ip).evaluate(&core).await.expect("evaluate");
+
+            assert_eq!(!found.blocked, outcome.passes, "fail_closed {fail_closed}, {round}");
+            assert!(found.result.is_none(), "nothing is attached to a capped lookup");
+            if let Some(attached) = outcome.attached {
+                assert_eq!(attached, found.result.is_some(), "attached, as the corpus says");
+            }
+            let error = found.error.expect("the capped lookup is a failed one");
+            assert_eq!(error.kind(), vpndetection::ErrorKind::QuotaExceeded);
+            assert!(error.result().is_some(), "the error carries the answer");
+        }
+        assert_eq!(stub.count(), 3, "a capped answer is never retried");
+        let errors = errors.lock().unwrap().clone();
+        assert_eq!(errors.len(), 1, "once a minute, not once a request: {errors:?}");
+        assert!(errors[0].contains(&case.expect.log.names), "naming quota_exceeded: {}", errors[0]);
+        assert!(warnings.lock().unwrap().is_empty(), "no condition was evaluated: {warnings:?}");
+    }
+
+    // Not capped: logs nothing, and the answer is attached and judged.
+    let stub = Stub::start([answer(&ip, json!({ "is_vpn": true, "cap_reached": false }))]).await;
+    let (errors, on_error) = logs();
+    let core = serving(&stub, Options::new().block_condition(condition()).on_error(on_error)).await;
+    let found = Req::from(&ip).evaluate(&core).await.expect("evaluate");
+    assert!(found.blocked, "an uncapped answer is judged");
+    assert!(found.result.is_some(), "and attached");
+    assert!(errors.lock().unwrap().is_empty(), "an uncapped request logs nothing");
 }
