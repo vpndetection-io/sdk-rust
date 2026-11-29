@@ -145,7 +145,11 @@ async fn a_free_plan_keys_batch_of_one_is_answered() {
     match &answers[PROBE] {
         Ok(served) => assert_eq!(served.cap_reached, Some(false)),
         Err(err) => {
-            assert_eq!(err.kind(), ErrorKind::QuotaExceeded, "a free-plan key's batch of one: {err}");
+            assert_eq!(
+                err.kind(),
+                ErrorKind::QuotaExceeded,
+                "a free-plan key's batch of one: {err}"
+            );
             assert_eq!(err.result().and_then(|result| result.cap_reached), Some(true));
         }
     }
@@ -189,7 +193,11 @@ async fn a_field_a_higher_tier_serves_is_absent_on_a_lower_one_never_false() {
             // The basics a capped key gets leave it out, and the result holds none.
             if field == "is_vpn" {
                 assert!(lower.capped(), "{}: is_vpn is absent", lower.tier);
-                assert_eq!(lower.result.is_vpn, None, "{}: an absent is_vpn reads absent", lower.tier);
+                assert_eq!(
+                    lower.result.is_vpn, None,
+                    "{}: an absent is_vpn reads absent",
+                    lower.tier
+                );
                 continue;
             }
             assert!(

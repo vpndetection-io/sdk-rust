@@ -190,10 +190,7 @@ pub async fn client_for(rung: &Rung) -> (Client, Arc<Recorder>) {
 pub const MEMBERS: [(&str, Detail); 15] = [
     (
         "vpn",
-        Detail {
-            required: &["provider", "provider_name", "last_seen"],
-            optional: &["confidence"],
-        },
+        Detail { required: &["provider", "provider_name", "last_seen"], optional: &["confidence"] },
     ),
     ("hosting", Detail { required: CLASS_KEYS, optional: &[] }),
     ("relay", Detail { required: CLASS_KEYS, optional: &[] }),
@@ -384,7 +381,11 @@ pub fn assert_shape(answer: &Answer) {
             let served = served
                 .as_bool()
                 .unwrap_or_else(|| panic!("{tier}: is_vpn must be a boolean: {served}"));
-            assert_eq!(answer.result.is_vpn, Some(served), "{tier}: is_vpn disagrees with the wire");
+            assert_eq!(
+                answer.result.is_vpn,
+                Some(served),
+                "{tier}: is_vpn disagrees with the wire"
+            );
         }
         None => {
             assert!(answer.capped(), "{tier}: is_vpn is absent, and cap_reached is not true");
