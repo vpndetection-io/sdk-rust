@@ -50,17 +50,22 @@ async fn each_tier_serves_a_superset_of_the_tier_below() {
     let mut sets = Vec::new();
     for rung in observable() {
         let answer = answer_for(rung).await;
-        // trial_expired marks a trial key's answers, and no other: it is not a
+        // trial_expired marks a free key's answers, and no other: it is not a
         // field a tier serves.
         let fields: BTreeSet<String> =
             answer.wire.keys().filter(|field| *field != "trial_expired").cloned().collect();
         println!("{}: {} fields", answer.tier, fields.len());
-        sets.push((answer.tier, answer.widens, fields));
+        sets.push((answer.tier, answer.widens, answer.day_spent(), fields));
     }
 
-    for (tier, widens, fields) in &sets {
+    for (tier, widens, spent, fields) in &sets {
         if let Some(lower) = below {
             for field in lower {
+                // The basics a free key gets past the day's full answers leave
+                // out is_vpn, which a keyless answer carries.
+                if *spent && field == "is_vpn" {
+                    continue;
+                }
                 assert!(
                     fields.contains(field),
                     "{tier} drops {field}, which the tier below serves"
@@ -77,14 +82,14 @@ async fn each_tier_serves_a_superset_of_the_tier_below() {
                 );
             }
         }
-        if *tier != "trial" {
+        if *tier != "free" {
             below = Some(fields);
         }
     }
 }
 
 #[tokio::test]
-async fn a_free_plan_keys_answer_is_a_paid_one_or_unlimiteds_and_says_which() {
+async fn a_free_plan_keys_answer_is_every_field_or_the_basics_and_says_which() {
     skip_unless!(RUNGS[1].skip_reason());
     let wire = &answer_for(&RUNGS[1]).await.wire;
 
@@ -92,12 +97,17 @@ async fn a_free_plan_keys_answer_is_a_paid_one_or_unlimiteds_and_says_which() {
         .get("trial_expired")
         .and_then(|value| value.as_bool())
         .expect("a free-plan key answers trial_expired");
-    // Answered in full while the organization's trial of every field lasts, and
-    // as Unlimited's after: which half a run sees depends on the trial.
+    // Answered in full for the organization's first lookups of the UTC day, and
+    // with the basics after: which half a run sees depends on the day's lookups.
     assert_eq!(
         wire.contains_key("is_hosting"),
         !expired,
-        "is_hosting is served exactly while the trial lasts"
+        "is_hosting is served exactly while the day's full answers last"
+    );
+    assert_eq!(
+        wire.contains_key("is_vpn"),
+        !expired,
+        "is_vpn is left out exactly when the day's full answers are used up"
     );
 }
 
@@ -171,6 +181,12 @@ async fn a_field_a_higher_tier_serves_is_absent_on_a_lower_one_never_false() {
         let held = client_fields(&lower.result);
         for field in higher {
             if lower.wire.contains_key(field) {
+                continue;
+            }
+            // Held a `bool`: the basics leave it out and the result reads false.
+            if field == "is_vpn" {
+                assert!(lower.day_spent(), "{}: is_vpn is absent", lower.tier);
+                assert!(!lower.result.is_vpn, "{}: an absent is_vpn reads false", lower.tier);
                 continue;
             }
             assert!(

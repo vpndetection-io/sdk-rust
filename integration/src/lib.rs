@@ -29,17 +29,18 @@ const RUNG_COUNT: usize = 5;
 /// Ascending, one rung per plan tier. `widens` is what a rung promises against
 /// whichever observable rung sits below it: the first paid tier serves strictly
 /// more than no key; every paid plan answers the same fields, so a higher paid
-/// tier only keeps what the one under it serves. The trial rung's key is on the
-/// free plan: its answer is a paid one while its organization's trial of every
-/// field lasts, and Unlimited's after, so it promises nothing and is never the
-/// rung a later one is compared against.
+/// tier only keeps what the one under it serves. The free rung's key is on the
+/// free plan: its answer has every field for its organization's first lookups of
+/// the UTC day and the basics after, whose `trial_expired` is true and which
+/// leave out `is_vpn` too, so it promises nothing and is never the rung a later
+/// one is compared against.
 ///
 /// Field COUNTS are deliberately absent. Pinning "starter answers seven fields"
 /// turns a pricing change into a red SDK build; the relation between the tiers
 /// is what the client actually has to keep.
 pub const RUNGS: [Rung; RUNG_COUNT] = [
     Rung { tier: "unauth", secret: None, widens: false },
-    Rung { tier: "trial", secret: Some("VPNDETECTION_STAGING_KEY_FREE"), widens: false },
+    Rung { tier: "free", secret: Some("VPNDETECTION_STAGING_KEY_FREE"), widens: false },
     Rung { tier: "starter", secret: Some("VPNDETECTION_STAGING_KEY_STARTER"), widens: true },
     Rung { tier: "scale", secret: Some("VPNDETECTION_STAGING_KEY_SCALE"), widens: false },
     Rung { tier: "max", secret: Some("VPNDETECTION_STAGING_KEY_MAX"), widens: false },
@@ -121,6 +122,15 @@ pub struct Answer {
     /// a field the pinned spec does not model is only visible here.
     pub wire: BTreeMap<String, Value>,
     pub facts: Vec<Fact>,
+}
+
+impl Answer {
+    /// A free key's answer past its organization's full answers for the day:
+    /// the basics, marked `trial_expired`. Only then does a paid member, or
+    /// `is_vpn`, read absent from a key's answer that a lower rung serves.
+    pub fn day_spent(&self) -> bool {
+        self.wire.get("trial_expired").and_then(Value::as_bool) == Some(true)
+    }
 }
 
 pub async fn answer_for(rung: &'static Rung) -> &'static Answer {
@@ -355,9 +365,21 @@ pub fn assert_served_by_tier(answer: &Answer) {
 pub fn assert_shape(answer: &Answer) {
     let tier = answer.tier;
     assert!(answer.wire.get("ip").is_some_and(Value::is_string), "{tier}: ip is not a string");
-    let served = answer.wire.get("is_vpn").and_then(Value::as_bool);
-    let served = served.unwrap_or_else(|| panic!("{tier}: is_vpn is on every plan"));
-    assert_eq!(answer.result.is_vpn, served, "{tier}: is_vpn disagrees with the wire");
+    // `is_vpn` is on every answer but a free key's past its organization's full
+    // answers for the day, whose `trial_expired` is true. The client holds it a
+    // `bool`, so an absent one reads `false`: "not in this answer".
+    match answer.wire.get("is_vpn") {
+        Some(served) => {
+            let served = served
+                .as_bool()
+                .unwrap_or_else(|| panic!("{tier}: is_vpn must be a boolean: {served}"));
+            assert_eq!(answer.result.is_vpn, served, "{tier}: is_vpn disagrees with the wire");
+        }
+        None => {
+            assert!(answer.day_spent(), "{tier}: is_vpn is absent, and trial_expired is not true");
+            assert!(!answer.result.is_vpn, "{tier}: an absent is_vpn reads false");
+        }
+    }
 
     for (name, spec) in &MEMBERS {
         let flag = format!("is_{name}");
