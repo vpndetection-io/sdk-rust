@@ -78,10 +78,9 @@ struct Inner {
 }
 
 impl Client {
-    /// A client with no API key, against production. Without a key the free
-    /// plan answers each address's first lookups of the day: `ip`, `is_vpn`, the
-    /// Tor and relay members, `is_anycast`, `hostname`, `location` and `asn`
-    /// without its `type`. A batch needs a paid plan.
+    /// A client against production with every default. To authenticate, build
+    /// it with [`ClientBuilder::api_key`] instead: a free key answers the core
+    /// answer on its organization's quota, and a batch needs a paid plan.
     pub fn new() -> Result<Self, Error> {
         Self::builder().build()
     }
@@ -99,11 +98,12 @@ impl Client {
     /// (`::ffff:8.8.8.8`) is the IPv4 address it carries: judged, sent and cached
     /// as that, so the answer names `8.8.8.8`.
     ///
-    /// An answer with `cap_reached` true, the basics only, fails the call with
-    /// [`Error::Capped`], never retried: its kind is
-    /// [`ErrorKind::QuotaExceeded`] and [`Error::result`] is the answer, so a
-    /// caller that catches it still has the basics. A cached one fails again on
-    /// every hit.
+    /// A spent quota is a 429 without `Retry-After`, which fails the call as
+    /// [`ErrorKind::QuotaExceeded`] and is never retried. An answer with
+    /// `cap_reached` true (none is today) fails the call with [`Error::Capped`],
+    /// never retried: its kind is [`ErrorKind::QuotaExceeded`] and
+    /// [`Error::result`] is the answer, so a caller that catches it still has
+    /// it. A cached one fails again on every hit.
     ///
     /// With [`LookupOptions::user_agent`], the answer is cached and shared on
     /// the address and that agent together: apart from the address's plain
@@ -191,7 +191,7 @@ impl Client {
     /// Classifies the address this client is calling from.
     ///
     /// The same answer [`Client::lookup`] would give for that address, at the
-    /// same cost against your allowance. The address is the one our edge
+    /// same cost against your quota. The address is the one our edge
     /// observed, so a call made through a proxy or a VPN reports the exit it
     /// left through - usually the point of asking.
     ///
@@ -221,15 +221,12 @@ impl Client {
     /// address you are calling FROM, the other is what the key you are calling
     /// WITH may spend.
     ///
-    /// Unlike a lookup there is no useful unauthenticated answer, so a client
-    /// built without an API key gets an unauthorized error rather than a
-    /// partial one.
+    /// It answers for the key the client holds, so it needs one.
     ///
-    /// Usage counts against the ALLOWANCE WINDOW - on a paid plan the
-    /// anniversary of the subscription, not the calendar month and not the
-    /// billing period, and on the free plan the UTC day - and it is the same
-    /// number a lookup is gated on. It can lag by a few seconds, because
-    /// requests are counted in memory and flushed in aggregate.
+    /// Usage counts against your organization's quota, from `window_start` to
+    /// `window_end`, and it is the same number a lookup is gated on. It can lag
+    /// by a few seconds, because requests are counted in memory and flushed in
+    /// aggregate.
     ///
     /// Deliberately NOT cached: the whole point is what has been spent, and a
     /// cached answer is a wrong one within seconds of the next request.
@@ -263,10 +260,9 @@ impl Client {
     /// error as its value, so one bad entry cannot lose the rest of the answers:
     /// the API reports a per-entry failure with the status the single lookup
     /// would have answered, and a chunk that fails as a whole marks every
-    /// address in it. `POST /batch` needs a paid plan: without a key every
-    /// address in a request of two or more carries an unauthorized error, and
-    /// a free-plan key's request of two or more a bad request (HTTP 402). A
-    /// request of one address is answered as its lookup would be.
+    /// address in it. `POST /batch` needs a paid plan: a free key's request of
+    /// two or more addresses is a bad request (HTTP 402). A request of one
+    /// address is answered as its lookup would be.
     ///
     /// With [`BatchOptions::user_agents`], each address named there is sent
     /// with its agent, and its answer cached and shared on the address and that
@@ -483,7 +479,7 @@ impl Client {
     /// Signing a person in with OAuth: the device flow, so a program on their
     /// own machine can be handed one of their API keys, or the authorization
     /// code flow, for an app that can take a browser redirect. These requests
-    /// never carry this client's API key, so a client built without one works.
+    /// never carry this client's API key.
     pub fn oauth(&self) -> OauthApi<'_> {
         OauthApi::new(self)
     }
@@ -517,7 +513,9 @@ impl Client {
     }
 }
 
-/// Builds a [`Client`]. With nothing set it queries production with no API key.
+/// Builds a [`Client`]. With nothing set it queries production. Create a free
+/// API key in the console at <https://app.vpndetection.io> and pass it to
+/// [`ClientBuilder::api_key`].
 #[derive(Debug, Default)]
 pub struct ClientBuilder {
     api_key: Option<String>,
@@ -537,7 +535,8 @@ impl ClientBuilder {
     }
 
     /// Authenticates as the key's organization. Which fields a lookup answers
-    /// with, and how many requests are allowed, follow the key's plan.
+    /// with, and its quota, follow the key's plan: a free key answers the core
+    /// answer, and the Data plan answers every field.
     pub fn api_key(mut self, key: impl Into<String>) -> Self {
         self.api_key = Some(key.into());
         self
@@ -771,11 +770,10 @@ impl LookupOptions {
     }
 
     /// Sends the `User-Agent` header of the request you are deciding on with
-    /// this lookup. With every field, on a paid plan or a free key's full
-    /// answers for the day, the answer then carries `user_agent`: the agent it
-    /// names, and whether this address bears that out (`verified` for a real
-    /// Googlebot, `spoofed` for one posing as it). The free plan's basics carry
-    /// none. An empty agent is none; a long one
+    /// this lookup. On a paid plan the answer then carries `user_agent`: the
+    /// agent it names, and whether this address bears that out (`verified` for
+    /// a real Googlebot, `spoofed` for one posing as it). A free key's answer
+    /// carries none. An empty agent is none; a long one
     /// is sent whole, and the API reads its first 1024 characters.
     /// [`Client::my_entitlement_with`] refuses one as a bad request.
     pub fn user_agent(mut self, agent: impl Into<String>) -> Self {
@@ -848,7 +846,7 @@ impl BatchOptions {
 }
 
 /// Backs off exponentially, except that a server-supplied `Retry-After` wins
-/// over the schedule, up to [`MAX_RETRY_AFTER`]. A 429 WITHOUT that header is a spent allowance rather than
+/// over the schedule, up to [`MAX_RETRY_AFTER`]. A 429 WITHOUT that header is a spent quota rather than
 /// a throttle and is not retried at all, which [`Error::retryable`] decides.
 pub(crate) async fn with_retry<T, E, F, Fut>(retries: u32, mut attempt: F) -> Result<T, E>
 where

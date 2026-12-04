@@ -12,7 +12,7 @@ use vpndetection::{
 };
 
 async fn snippets() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Client::new()?;
+    let client = Client::builder().api_key(std::env::var("VPNDETECTION_API_KEY")?).build()?;
     match client.lookup("45.83.91.1").await {
         Ok(result) => {
             println!("{:?}", result.is_vpn);
@@ -24,16 +24,10 @@ async fn snippets() -> Result<(), Box<dyn std::error::Error>> {
                 println!("{}", asn.name);
             }
         }
-        Err(err) if err.kind() == ErrorKind::QuotaExceeded => {
-            println!("{err}");
-            if let Some(basics) = err.result() {
-                println!("{}", basics.ip);
-            }
-        }
+        Err(err) if err.kind() == ErrorKind::QuotaExceeded => println!("{err}"),
         Err(err) => return Err(err.into()),
     }
 
-    let client = Client::builder().api_key(std::env::var("VPNDETECTION_API_KEY")?).build()?;
     let result = client.lookup("45.83.91.1").await?;
     println!("{:?}", result.is_vpn);
     println!("{:?}", result.is_hosting);
@@ -85,14 +79,18 @@ async fn snippets() -> Result<(), Box<dyn std::error::Error>> {
         )
         .await;
 
-    let client = Client::new()?;
+    let client = Client::builder().api_key(std::env::var("VPNDETECTION_API_KEY")?).build()?;
     let result = client.lookup("45.83.91.1").await?;
     println!("{:?}", result.is_vpn);
     let result2 = client.lookup("45.83.91.1").await?;
     println!("{:?}", result2.is_vpn);
 
-    let client = Client::builder().cache(50_000, Duration::from_secs(6 * 60 * 60)).build()?;
-    let client_no_cache = Client::builder().no_cache().build()?;
+    let key = std::env::var("VPNDETECTION_API_KEY")?;
+    let client = Client::builder()
+        .api_key(key.clone())
+        .cache(50_000, Duration::from_secs(6 * 60 * 60))
+        .build()?;
+    let client_no_cache = Client::builder().api_key(key).no_cache().build()?;
 
     let result = client.lookup("192.168.1.1").await?;
     result.is_bogon;
@@ -139,7 +137,7 @@ async fn snippets() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn oauth_snippet() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Client::new()?;
+    let client = Client::builder().api_key(std::env::var("VPNDETECTION_API_KEY")?).build()?;
     let scope = DeviceAuthorizationOptions::new().scope("account.read apikeys.read apikeys.reveal");
     let device = client.oauth().device_authorization_with("your-client-id", scope).await?;
     println!("Open {} and enter {}", device.verification_uri, device.user_code);
@@ -159,7 +157,7 @@ async fn oauth_snippet() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn authorization_code_snippet(code: String) -> Result<(), Box<dyn std::error::Error>> {
-    let client = Client::new()?;
+    let client = Client::builder().api_key(std::env::var("VPNDETECTION_API_KEY")?).build()?;
     let redirect_uri = "http://127.0.0.1:8765/callback";
     let pkce = client.oauth().create_pkce()?;
 
@@ -179,7 +177,7 @@ async fn authorization_code_snippet(code: String) -> Result<(), Box<dyn std::err
 }
 
 async fn register_snippet() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Client::new()?;
+    let client = Client::builder().api_key(std::env::var("VPNDETECTION_API_KEY")?).build()?;
     let opts = RegisterOptions::new().client_name("Your App");
     let registration =
         client.oauth().register_with(&["http://127.0.0.1:8765/callback"], opts).await?;
@@ -188,7 +186,7 @@ async fn register_snippet() -> Result<(), Box<dyn std::error::Error>> {
 
 fn blocking_snippet() -> Result<(), Box<dyn std::error::Error>> {
     let runtime = tokio::runtime::Runtime::new()?;
-    let client = Client::new()?;
+    let client = Client::builder().api_key(std::env::var("VPNDETECTION_API_KEY")?).build()?;
     let result = runtime.block_on(client.lookup("45.83.91.1"))?;
     Ok(())
 }

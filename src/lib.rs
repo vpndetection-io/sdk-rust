@@ -2,27 +2,28 @@
 //! API: anonymity detection covering VPNs, residential proxies, Tor nodes,
 //! hosting servers, CDNs and relays.
 //!
-//! Start with [`Client::new`] and [`Client::lookup`]. No API key is needed to
-//! try: the free plan answers each address's first lookups of the day without
-//! one, with `ip`, `is_vpn`, the Tor and relay members, `is_anycast`,
-//! `hostname`, `location` and `asn` without its `type`. A free API key answers
-//! your organization's first lookups each day with every field, and the basics
-//! with no cap. A batch needs a paid plan.
+//! Start with a free API key, no card needed: create one in the
+//! [console](https://app.vpndetection.io) and pass it to
+//! [`ClientBuilder::api_key`]. A free key answers the core answer on its
+//! organization's quota: `ip`, `is_bogon`, `is_vpn`, the Tor and relay members,
+//! `is_anycast`, `hostname`, `location` to the country and `asn` without its
+//! `type`. Past the quota, each lookup fails as [`ErrorKind::QuotaExceeded`]
+//! until the quota resets. The Data plan answers every field. A batch needs a
+//! paid plan.
 //!
 //! ```no_run
-//! # async fn run() -> Result<(), vpndetection::Error> {
+//! # async fn run() -> Result<(), Box<dyn std::error::Error>> {
 //! use vpndetection::ErrorKind;
 //!
-//! let client = vpndetection::Client::new()?;
+//! let client = vpndetection::Client::builder()
+//!     .api_key(std::env::var("VPNDETECTION_API_KEY")?)
+//!     .build()?;
 //!
 //! match client.lookup("45.83.91.1").await {
 //!     Ok(result) => println!("{:?}", result.is_vpn),
-//!     // The organization's lookups with every field are used: this answer has
-//!     // the basics, which the error carries.
-//!     Err(err) if err.kind() == ErrorKind::QuotaExceeded && err.result().is_some() => {
-//!         println!("{}", err.result().map_or(String::new(), |r| r.ip.clone()));
-//!     }
-//!     Err(err) => return Err(err),
+//!     // The organization's quota is spent: it lasts until the quota resets.
+//!     Err(err) if err.kind() == ErrorKind::QuotaExceeded => println!("{err}"),
+//!     Err(err) => return Err(err.into()),
 //! }
 //! # Ok(())
 //! # }
@@ -30,14 +31,13 @@
 //!
 //! # A capped answer raises
 //!
-//! A key past its organization's allowance (a free key's full lookups for the
-//! UTC day, a paid key's quota with overage off, or its overage cap) is still
-//! answered, with the basics and `cap_reached` true. Such an answer fails the
-//! call: [`Error::Capped`], whose [`Error::kind`] is [`ErrorKind::QuotaExceeded`]
-//! and whose [`Error::result`] is the answer, the basics included. It is never
-//! retried, a cached one fails again on every hit, a batch entry's value is it,
-//! and no option turns it off: catching it is the one way to carry on. A bogon
-//! and an answer to no key never raise it.
+//! A spent quota is a 429 without `Retry-After`, which fails the call as
+//! [`ErrorKind::QuotaExceeded`]. If an answer ever carries `cap_reached` true
+//! (none does today), it fails the call too: [`Error::Capped`], whose
+//! [`Error::kind`] is [`ErrorKind::QuotaExceeded`] and whose [`Error::result`]
+//! is the answer. It is never retried, a cached one fails again on every hit, a
+//! batch entry's value is it, and no option turns it off: catching it is the
+//! one way to carry on. A bogon never raises it.
 //!
 //! # Absent is not false
 //!
@@ -46,7 +46,7 @@
 //! answer from `Some(false)`. Read the option itself wherever that matters, or
 //! `unwrap_or(false)` when all you want to know is whether an address is
 //! flagged. `is_vpn` and the network's `asn.type` are options too, so an answer
-//! with the basics only never reads `false` or `""` for them.
+//! that leaves one out never reads `false` or `""` for it.
 //!
 //! # Async only
 //!
@@ -59,7 +59,9 @@
 //! ```no_run
 //! # fn run() -> Result<(), Box<dyn std::error::Error>> {
 //! let runtime = tokio::runtime::Runtime::new()?;
-//! let client = vpndetection::Client::new()?;
+//! let client = vpndetection::Client::builder()
+//!     .api_key(std::env::var("VPNDETECTION_API_KEY")?)
+//!     .build()?;
 //! let result = runtime.block_on(client.lookup("45.83.91.1"))?;
 //! # let _ = result;
 //! # Ok(())

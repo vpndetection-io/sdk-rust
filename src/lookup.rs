@@ -12,11 +12,10 @@ use crate::models::LookupResponse;
 /// answers: `None` is "not in your plan", `Some(false)` is "checked, and no".
 /// This is the single most important semantic in the library, and it is why
 /// every tier-gated flag is an `Option<bool>` rather than a `bool`. `is_vpn`
-/// and the network's `asn.type` are options too: an answer with the basics
-/// only, which is what a key past its organization's allowance gets, carries
-/// neither, and reads `None`, never `false` or `""`. That answer is never
-/// returned: the call fails with [`Error::Capped`], whose [`Error::result`] is
-/// it.
+/// and the network's `asn.type` are options too: an answer that leaves either
+/// out reads `None`, never `false` or `""`. An answer whose `cap_reached` is
+/// true (none is today) is never returned: the call fails with
+/// [`Error::Capped`], whose [`Error::result`] is it.
 ///
 /// A detail object that is present but empty means the flag above it is false,
 /// as does an empty `web` list.

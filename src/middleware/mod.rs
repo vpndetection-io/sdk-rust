@@ -68,17 +68,18 @@ pub type Warn = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// How a middleware behaves.
 ///
-/// Everything is optional except that you almost certainly want an
-/// [`Options::api_key`] on a paid plan: without one a lookup leaves out the
-/// hosting, CDN and proxy flags, `is_bot` and the AS's `type`, and a condition
-/// on one is reported missing by its path, never matched.
+/// Everything is optional, though you will want an [`Options::api_key`]: a free
+/// key answers the core answer on its organization's quota, while the hosting,
+/// CDN and proxy flags, `is_bot` and the AS's `type` come with the Data plan. A
+/// condition on a field the key's answer leaves out is reported missing by its
+/// path, never matched.
 ///
-/// A capped lookup, whose answer has the basics only because the organization's
-/// lookups with every field are used, is a failed lookup here: the client raises
-/// [`Error::Capped`], so the request is let through with nothing attached and
-/// no condition is evaluated, or refused with [`Options::fail_closed`]. It is
-/// logged as an error, naming `quota_exceeded`, at most once a minute per
-/// middleware ([`Options::on_error`]).
+/// A spent quota is a failed lookup here, as is a capped answer (one whose
+/// `cap_reached` is true, none today): the client raises a `quota_exceeded`
+/// error, so the request is let through with nothing attached and no condition
+/// is evaluated, or refused with [`Options::fail_closed`]. It is logged as an
+/// error, naming `quota_exceeded`, at most once a minute per middleware
+/// ([`Options::on_error`]).
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct Options {
@@ -115,9 +116,10 @@ pub struct Options {
     /// verdict could only be `not_bot`. One address is looked up with at most
     /// [`MAX_AGENTS_PER_ADDRESS`] crawler agents an hour: past those its lookup
     /// sends none, and a request passes as a crawler only where the answer's
-    /// `bot.verified` is true. A keyless client is never answered a verdict, so
-    /// nothing is let through and [`Options::on_missing_field`] says so once. Off by default, so the cache
-    /// holds one answer per address rather than one per agent.
+    /// `bot.verified` is true. A free key is never answered a verdict, so nothing
+    /// is let through and [`Options::on_missing_field`] says so once. Off by
+    /// default, so the cache holds one answer per address rather than one per
+    /// agent.
     pub allow_bots: bool,
 
     pub on_missing_field: OnMissingField,
@@ -364,7 +366,7 @@ impl Core {
         if agent.is_some() && !result.is_bogon && result.user_agent.is_none() {
             self.report(
                 "allow_bots sent the request's user agent, and the answer carries no user_agent \
-                 verdict, so no crawler is let through: a keyless client is never answered one"
+                 verdict, so no crawler is let through: a free key is never answered one"
                     .to_owned(),
             )?;
         }

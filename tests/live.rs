@@ -1,6 +1,6 @@
 // A smoke test against the real API, ignored by default so `cargo test` stays
-// offline and costs no quota. Set VPNDETECTION_API_KEY to exercise a key's
-// fields; without one it runs without a key.
+// offline and costs no quota. Set VPNDETECTION_API_KEY to exercise your key's
+// plan.
 //
 //     cargo test --test live -- --ignored --nocapture
 
@@ -31,8 +31,8 @@ async fn live_lookup() {
     assert_eq!(clean.is_vpn, Some(false), "1.1.1.1 should not be VPN infrastructure");
 
     if key.is_none() {
-        // The one assertion a stub cannot make honestly: an answer without a key
-        // does not include is_hosting, so it is ABSENT rather than false.
-        assert_eq!(clean.is_hosting, None, "an answer without a key does not include is_hosting");
+        // The one assertion a stub cannot make honestly: a paid member the answer
+        // does not include is ABSENT rather than false.
+        assert_eq!(clean.is_hosting, None, "an answer that lacks is_hosting reads None");
     }
 }

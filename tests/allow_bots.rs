@@ -158,9 +158,8 @@ async fn an_absent_or_empty_header_sends_none() {
     }
 }
 
-/// A keyless client or a free key past its organization's full answers for the
-/// day is never answered a verdict,
-/// so nothing is let through, and `on_missing_field` says so once.
+/// A free key is never answered a verdict, so nothing is let through, and
+/// `on_missing_field` says so once.
 #[tokio::test]
 async fn a_served_answer_without_a_verdict_is_reported_once() {
     let stub = Stub::start([answer(None)]).await;

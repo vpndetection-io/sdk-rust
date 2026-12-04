@@ -52,7 +52,7 @@ pub struct EntitlementPlan {
     pub tier: String,
 }
 
-/// Consumption against the plan's allowance, in the current window.
+/// Consumption against the organization's quota, in the current window.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EntitlementUsage {
     /// Requests counted in the current window. The same number a lookup is
@@ -60,15 +60,17 @@ pub struct EntitlementUsage {
     pub requests: i64,
     /// What the plan includes. Zero on a plan that includes none.
     pub quota: i64,
-    /// Where we stop serving. `None` means NEVER, which is the normal state of
-    /// an uncapped paid plan and is not the same as zero. Above the quota and
-    /// below this, requests are served and billed as overage.
+    /// Where answers stop: past it, a key is refused with a 429 without
+    /// `Retry-After`, until the quota resets or the cap is raised. On the free
+    /// plan it is the quota. `None` means NEVER, which is the normal state of a
+    /// paid plan with no overage cap and is not the same as zero. Above the quota
+    /// and below this, requests are served and billed as overage.
     #[serde(deserialize_with = "Option::deserialize")]
     pub hard_limit: Option<i64>,
-    /// When the current allowance period began.
+    /// When the current quota's window began.
     #[serde(deserialize_with = "crate::dates::date_time")]
     pub window_start: chrono::DateTime<chrono::FixedOffset>,
-    /// When the allowance next resets.
+    /// When the quota next resets.
     #[serde(deserialize_with = "crate::dates::date_time")]
     pub window_end: chrono::DateTime<chrono::FixedOffset>,
 }

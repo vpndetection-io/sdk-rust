@@ -22,7 +22,7 @@ pub enum Error {
         message: String,
         status: u16,
         /// How long the server asked us to wait. `None` when it did not ask,
-        /// which on a 429 means an allowance is spent rather than throttled.
+        /// which on a 429 means a quota is spent rather than throttled.
         retry_after: Option<Duration>,
     },
 
@@ -36,14 +36,13 @@ pub enum Error {
     /// [`std::io::ErrorKind`] is what tells those apart.
     Io(std::io::Error),
 
-    /// The API answered, and the answer has the basics only: `cap_reached` is
-    /// true because the organization's lookups with every field are used (a
-    /// free key's for the UTC day, a paid key's quota or overage cap). The kind
-    /// is [`ErrorKind::QuotaExceeded`], the status is 200 and it is never
-    /// retried, since asking again changes nothing until the allowance does.
-    /// [`Error::result`] is the answer, the basics included: catching this error
-    /// is the one way to carry on with it. A bogon and an answer to no key never
-    /// raise it.
+    /// The API answered, and the answer's `cap_reached` is true (none is
+    /// today: a spent quota is a 429, which is an [`Error::Api`] of kind
+    /// [`ErrorKind::QuotaExceeded`]). The kind is
+    /// [`ErrorKind::QuotaExceeded`], the status is 200 and it is never retried,
+    /// since asking again changes nothing until the quota does.
+    /// [`Error::result`] is the answer: catching this error is the one way to
+    /// carry on with it. A bogon never raises it.
     Capped {
         /// The answer, with `cap_reached` true.
         result: Box<Lookup>,
@@ -189,7 +188,7 @@ impl Error {
         }
     }
 
-    /// The answer a capped lookup came with: the basics, with `cap_reached` true.
+    /// The answer a capped lookup came with, whose `cap_reached` is true.
     /// `None` for every other error.
     pub fn result(&self) -> Option<&Lookup> {
         match self {
@@ -214,7 +213,7 @@ impl Error {
 
     /// A per-entry failure inside a successful batch: the status the single
     /// lookup would have answered, and its message, with no headers at all - so
-    /// a 429 here is a spent allowance, which is the only kind the API puts in
+    /// a 429 here is a spent quota, which is the only kind the API puts in
     /// an entry.
     pub(crate) fn from_entry(status: u16, message: &str) -> Self {
         Self::Api {
@@ -247,7 +246,7 @@ impl Error {
 /// rather than written twice.
 pub(crate) fn kind_for_status(status: u16, retry_after: Option<Duration>) -> ErrorKind {
     match status {
-        // Present means transient, absent means an allowance is spent. Nothing
+        // Present means transient, absent means a quota is spent. Nothing
         // else in the response separates the two.
         429 if retry_after.is_some() => ErrorKind::RateLimited,
         429 => ErrorKind::QuotaExceeded,
