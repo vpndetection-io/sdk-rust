@@ -30,10 +30,9 @@ const RUNG_COUNT: usize = 5;
 /// whichever observable rung sits below it: the first paid tier serves strictly
 /// more than no key; every paid plan answers the same fields, so a higher paid
 /// tier only keeps what the one under it serves. The free rung's key is on the
-/// free plan: its answer has every field for its organization's first lookups of
-/// the UTC day and the basics after, whose `cap_reached` is true, which raise
-/// `quota_exceeded` and leave out `is_vpn` too, so it promises nothing and is
-/// never the rung a later one is compared against.
+/// free plan: its answer is the core answer on its organization's quota, with no
+/// paid field, and past the quota each lookup is a 429, so it promises nothing
+/// and is never the rung a later one is compared against.
 ///
 /// Field COUNTS are deliberately absent. Pinning "starter answers seven fields"
 /// turns a pricing change into a red SDK build; the relation between the tiers
@@ -128,9 +127,9 @@ pub struct Answer {
 }
 
 impl Answer {
-    /// A key's answer past its organization's allowance: the basics, marked
-    /// `cap_reached`. Only then does a paid member, or `is_vpn`, read absent
-    /// from a key's answer that a lower rung serves.
+    /// An answer marked `cap_reached`, which no plan sends today: the API
+    /// refuses a key past its quota with a 429 instead. Only such an answer
+    /// leaves out `is_vpn`, which a lower rung serves.
     pub fn capped(&self) -> bool {
         self.wire.get("cap_reached").and_then(Value::as_bool) == Some(true)
     }
@@ -143,8 +142,8 @@ pub async fn answer_for(rung: &'static Rung) -> &'static Answer {
 
 async fn look_up(rung: &'static Rung) -> Answer {
     let (client, recorder) = client_for(rung).await;
-    // A key past its organization's allowance is answered with the basics, and
-    // the lookup raises quota_exceeded carrying them: that answer is what is read.
+    // An answer marked `cap_reached` raises quota_exceeded carrying it: that
+    // answer is what is read. A 429 past a quota carries no answer and fails here.
     let (result, raised) = match client.lookup(PROBE).await {
         Ok(result) => (result, false),
         Err(err) if err.kind() == ErrorKind::QuotaExceeded && err.result().is_some() => {
@@ -374,8 +373,8 @@ pub fn assert_served_by_tier(answer: &Answer) {
 pub fn assert_shape(answer: &Answer) {
     let tier = answer.tier;
     assert!(answer.wire.get("ip").is_some_and(Value::is_string), "{tier}: ip is not a string");
-    // `is_vpn` is on every answer but a key's past its organization's allowance,
-    // whose `cap_reached` is true. The client reads an absent one `None`.
+    // `is_vpn` is on every answer but one whose `cap_reached` is true. The client
+    // reads an absent one `None`.
     match answer.wire.get("is_vpn") {
         Some(served) => {
             let served = served

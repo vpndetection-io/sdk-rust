@@ -50,8 +50,7 @@ async fn each_tier_serves_a_superset_of_the_tier_below() {
     let mut sets = Vec::new();
     for rung in observable() {
         let answer = answer_for(rung).await;
-        // cap_reached marks an answer to a key, and no keyless one: it is not a
-        // field a tier serves.
+        // cap_reached marks an answer to a key: it is not a field a tier serves.
         let fields: BTreeSet<String> =
             answer.wire.keys().filter(|field| *field != "cap_reached").cloned().collect();
         println!("{}: {} fields", answer.tier, fields.len());
@@ -61,7 +60,7 @@ async fn each_tier_serves_a_superset_of_the_tier_below() {
     for (tier, widens, spent, fields) in &sets {
         if let Some(lower) = below {
             for field in lower {
-                // The basics a capped key gets leave out is_vpn, which a keyless
+                // An answer marked cap_reached leaves out is_vpn, which a keyless
                 // answer carries.
                 if *spent && field == "is_vpn" {
                     continue;
@@ -89,32 +88,27 @@ async fn each_tier_serves_a_superset_of_the_tier_below() {
 }
 
 #[tokio::test]
-async fn a_free_plan_keys_answer_is_every_field_or_a_raised_quota_exceeded_with_the_basics() {
+async fn a_free_plan_keys_answer_is_the_core_answer_and_no_paid_field() {
     skip_unless!(RUNGS[1].skip_reason());
     let answer = answer_for(&RUNGS[1]).await;
     let wire = &answer.wire;
 
-    let capped = wire
-        .get("cap_reached")
-        .and_then(|value| value.as_bool())
-        .expect("a free-plan key answers cap_reached");
-    // Answered in full for the organization's first lookups of the UTC day, and
-    // with the basics after, which raises: which half a run sees depends on the
-    // day's lookups.
-    assert_eq!(answer.capped(), capped);
-    assert_eq!(
-        wire.contains_key("is_hosting"),
-        !capped,
-        "is_hosting is served exactly while the day's full answers last"
-    );
-    assert_eq!(
-        wire.contains_key("is_vpn"),
-        !capped,
-        "is_vpn is left out exactly when the day's full answers are used up"
-    );
-    assert_eq!(answer.result.cap_reached, Some(capped), "the result carries cap_reached");
-    assert_eq!(answer.result.is_vpn.is_some(), !capped, "an absent is_vpn reads absent");
-    assert_eq!(answer.raised, capped, "the lookup raises exactly when the answer is capped");
+    // The core answer, `is_vpn` included, on the organization's quota.
+    for field in ["ip", "is_vpn", "is_tor", "is_relay", "is_anycast", "hostname", "location", "asn"]
+    {
+        assert!(wire.contains_key(field), "a free-plan key's answer carries {field}");
+    }
+    assert!(wire["is_vpn"].is_boolean(), "is_vpn is a boolean");
+    // No paid field, ever: each reads absent, never false.
+    for field in ["is_hosting", "is_cdn", "is_bot", "company", "abuse", "user_agent"] {
+        assert!(!wire.contains_key(field), "a free-plan key's answer carries {field}");
+    }
+    let asn = wire["asn"].as_object().expect("asn is an object");
+    assert!(!asn.contains_key("type"), "the AS's type is a paid member");
+    assert_eq!(wire.get("cap_reached").and_then(|value| value.as_bool()), Some(false));
+    assert_eq!(answer.result.cap_reached, Some(false), "the result carries cap_reached");
+    assert_eq!(answer.result.is_hosting, None, "an absent is_hosting reads absent");
+    assert!(!answer.raised, "a served answer is no raised quota_exceeded");
 }
 
 #[tokio::test]
@@ -141,20 +135,27 @@ async fn a_free_plan_keys_batch_of_one_is_answered() {
 
     let answers = client.lookup_batch([PROBE], BatchOptions::new()).await;
 
-    // Past the day's full answers the entry is the raised quota_exceeded.
+    // Past the quota the whole request is a 429, which marks the entry
+    // quota_exceeded, so which half a run sees depends on the quota's use.
     match &answers[PROBE] {
-        Ok(served) => assert_eq!(served.cap_reached, Some(false)),
+        Ok(served) => {
+            assert_eq!(served.cap_reached, Some(false));
+            let wire = recorder.json_body("/batch").expect("the batch's answer was captured");
+            assert!(
+                wire["results"][PROBE]["cap_reached"].is_boolean(),
+                "the answer carries cap_reached"
+            );
+        }
         Err(err) => {
             assert_eq!(
                 err.kind(),
                 ErrorKind::QuotaExceeded,
                 "a free-plan key's batch of one: {err}"
             );
-            assert_eq!(err.result().and_then(|result| result.cap_reached), Some(true));
+            assert_eq!(err.status(), Some(429));
+            assert!(!err.retryable(), "a spent quota is never retried");
         }
     }
-    let served = recorder.json_body("/batch").expect("the batch's answer was captured");
-    assert!(served["results"][PROBE]["cap_reached"].is_boolean(), "the answer carries cap_reached");
 }
 
 #[tokio::test]
