@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.1.0 - 2026-12-05
+
+### Features
+
+- ISP Proxy IP: is_ispproxy and ispproxy on every answer ([`9e5525f`](https://github.com/vpndetection-io/sdk-rust/commit/9e5525ff25b79e9829bd02ebed8a2ff300e596aa))
+- Middleware: log a spent quota (429 quota_exceeded) once a minute ([`066f612`](https://github.com/vpndetection-io/sdk-rust/commit/066f612e4eadcd8419fd0fb8aff079c2d33417b7))
+
 ## 7.0.0 - 2026-11-29
 
 ### Breaking changes
