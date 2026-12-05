@@ -114,9 +114,11 @@ pub use oauth::{
 // now, so `database.formats[0].format == DatabaseFormat::Mmdb` and the sample
 // formats compare against the same type instead of a parallel one.
 pub use generated::models::download::Outcome as DownloadOutcome;
+pub use generated::models::ispproxy_detail::Confidence as IspproxyConfidence;
 pub use generated::models::{
     BotDetail, ClassDetail, Database, DatabaseFormatSize, DatabaseMetadata, DatabaseMetadataColumn,
-    DatabaseVersion, DbChecksums, Download, LookupResponse, ProxyDetail, PubproxyDetail, VpnDetail,
+    DatabaseVersion, DbChecksums, Download, IspproxyDetail, LookupResponse, ProxyDetail,
+    PubproxyDetail, VpnDetail,
 };
 pub use generated::models::{DatabaseFormat, Standing};
 // A lookup's `user_agent`, answered when the call sent one: the agent it names

@@ -98,6 +98,7 @@ pub struct LookupExpect {
     pub vpn: Option<Value>,
     pub hosting: Option<Value>,
     pub dcproxy: Option<Value>,
+    pub ispproxy: Option<Value>,
     pub pubproxy: Option<Value>,
     pub bot: Option<Value>,
     /// The call raises this error: an answer with `cap_reached` true.

@@ -933,6 +933,8 @@ async fn a_date_in_any_other_form_is_a_retried_server_error() {
         cases.push(("/api/v1/database/metadata", value, metadata(value)));
         cases.push(("/9.9.9.9", value, seen("vpn", "last_seen", value)));
         cases.push(("/9.9.9.9", value, seen("dcproxy", "first_seen", value)));
+        cases.push(("/9.9.9.9", value, seen("ispproxy", "first_seen", value)));
+        cases.push(("/9.9.9.9", value, seen("ispproxy", "last_seen", value)));
         cases.push(("/9.9.9.9", value, seen("pubproxy", "last_seen", value)));
     }
     // Each case waits out two backoffs, so they run side by side.
@@ -967,6 +969,7 @@ async fn a_date_in_its_own_form_reads() {
         ("/api/v1/database/list".to_owned(), Route::ok(family("2026-09-04T10:00:00.5-08:30"))),
         ("/api/v1/database/metadata".to_owned(), Route::ok(metadata("2028-02-29"))),
         ("/9.9.9.9".to_owned(), Route::ok(seen("vpn", "last_seen", "2026-10-20"))),
+        ("/7.7.7.7".to_owned(), Route::ok(seen("ispproxy", "first_seen", "2026-02-28"))),
         ("/1.1.1.1".to_owned(), Route::ok(r#"{"ip":"1.1.1.1","is_vpn":true,"vpn":{}}"#)),
         (
             "/8.8.8.8".to_owned(),
@@ -985,6 +988,10 @@ async fn a_date_in_its_own_form_reads() {
         seen.vpn.as_ref().and_then(|v| v.last_seen).map(|d| d.to_string()).as_deref(),
         Some("2026-10-20")
     );
+    let isp = client.lookup("7.7.7.7").await.expect("lookup");
+    let isp = isp.ispproxy.as_ref().expect("ispproxy");
+    assert_eq!(isp.first_seen.map(|d| d.to_string()).as_deref(), Some("2026-02-28"));
+    assert_eq!(isp.last_seen, None, "an optional date may be absent");
     for ip in ["1.1.1.1", "8.8.8.8"] {
         let answer = client.lookup(ip).await.expect(ip);
         assert_eq!(answer.vpn.as_ref().expect("vpn").last_seen, None, "{ip}");

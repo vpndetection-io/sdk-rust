@@ -157,6 +157,7 @@ async fn a_lookup_preserves_absent_versus_false_across_every_plan_shape() {
             ("vpn", &expect.vpn),
             ("hosting", &expect.hosting),
             ("dcproxy", &expect.dcproxy),
+            ("ispproxy", &expect.ispproxy),
             ("pubproxy", &expect.pubproxy),
             ("bot", &expect.bot),
             ("location", &expect.location),

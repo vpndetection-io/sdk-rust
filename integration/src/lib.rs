@@ -186,7 +186,7 @@ pub async fn client_for(rung: &Rung) -> (Client, Arc<Recorder>) {
 /// One entry per dataset the API answers about. `required` is what a POPULATED
 /// detail object carries on every tier; `optional` is the max-only remainder,
 /// which is absent rather than empty on a lower plan.
-pub const MEMBERS: [(&str, Detail); 15] = [
+pub const MEMBERS: [(&str, Detail); 16] = [
     (
         "vpn",
         Detail { required: &["provider", "provider_name", "last_seen"], optional: &["confidence"] },
@@ -216,6 +216,7 @@ pub const MEMBERS: [(&str, Detail); 15] = [
     ("resproxy", Detail { required: PROXY_KEYS, optional: &[] }),
     ("dcproxy", Detail { required: PROXY_KEYS, optional: &[] }),
     ("mobproxy", Detail { required: PROXY_KEYS, optional: &[] }),
+    ("ispproxy", Detail { required: ISPPROXY_KEYS, optional: &[] }),
     (
         "carrier",
         Detail { required: &["name", "mcc", "mnc", "country", "confidence"], optional: &[] },
@@ -357,6 +358,8 @@ const PROXY_KEYS: &[&str] = &[
     "hits_days_pct",
     "providers_num",
 ];
+const ISPPROXY_KEYS: &[&str] =
+    &["provider", "provider_name", "first_seen", "last_seen", "confidence"];
 
 pub struct Detail {
     pub required: &'static [&'static str],
