@@ -88,6 +88,8 @@ pub mod error;
 pub use self::error::ErrorEnvelope;
 pub mod identity;
 pub use self::identity::Identity;
+pub mod ispproxy_detail;
+pub use self::ispproxy_detail::IspproxyDetail;
 pub mod location;
 pub use self::location::Location;
 pub mod lookup_error;

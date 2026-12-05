@@ -47,6 +47,9 @@ pub struct LookupResponse {
     /// Whether the address was seen in a mobile proxy pool. On a paid plan.
     #[serde(rename = "is_mobproxy", skip_serializing_if = "Option::is_none")]
     pub is_mobproxy: Option<bool>,
+    /// Whether the address is one an ISP proxy service sells or runs on: a proxy server in a datacenter, on address space an internet service provider registers or announces. On a paid plan.
+    #[serde(rename = "is_ispproxy", skip_serializing_if = "Option::is_none")]
+    pub is_ispproxy: Option<bool>,
     /// Whether a public proxy, one anyone can connect through, listens on the address or sends its traffic out from it. On a paid plan.
     #[serde(rename = "is_pubproxy", skip_serializing_if = "Option::is_none")]
     pub is_pubproxy: Option<bool>,
@@ -101,6 +104,9 @@ pub struct LookupResponse {
     /// Detail for `is_mobproxy`. Empty when false. On a paid plan.
     #[serde(rename = "mobproxy", skip_serializing_if = "Option::is_none")]
     pub mobproxy: Option<Box<models::ProxyDetail>>,
+    /// Detail for `is_ispproxy`. Empty when false. On a paid plan.
+    #[serde(rename = "ispproxy", skip_serializing_if = "Option::is_none")]
+    pub ispproxy: Option<Box<models::IspproxyDetail>>,
     /// Detail for `is_pubproxy`. Empty when false. On a paid plan.
     #[serde(rename = "pubproxy", skip_serializing_if = "Option::is_none")]
     pub pubproxy: Option<Box<models::PubproxyDetail>>,
@@ -159,6 +165,7 @@ impl LookupResponse {
             is_resproxy: None,
             is_dcproxy: None,
             is_mobproxy: None,
+            is_ispproxy: None,
             is_pubproxy: None,
             is_anycast: None,
             is_carrier: None,
@@ -177,6 +184,7 @@ impl LookupResponse {
             resproxy: None,
             dcproxy: None,
             mobproxy: None,
+            ispproxy: None,
             pubproxy: None,
             carrier: None,
             satellite: None,
