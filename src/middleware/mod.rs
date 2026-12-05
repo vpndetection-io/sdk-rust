@@ -26,7 +26,7 @@ pub use condition::{Bound, Condition, ConditionError, Conditions, Value, from_js
 pub use selectors::{IpSelector, RequestView, framework_ip, header, xff};
 
 use crate::error::CAPPED_MESSAGE;
-use crate::{Client, Error, LookupOptions, Verdict, is_bogon};
+use crate::{Client, Error, ErrorKind, LookupOptions, Verdict, is_bogon};
 
 /// Defaults set for a request path rather than for a script: failing open
 /// quickly beats holding a visitor while we try again.
@@ -44,8 +44,8 @@ const AGENTS_TTL: Duration = Duration::from_secs(60 * 60);
 /// How many addresses are remembered at once.
 const AGENTS_ADDRESSES: u64 = 10_000;
 
-/// How often a capped lookup is logged, at most, per middleware.
-const CAPPED_LOG_EVERY: Duration = Duration::from_secs(60);
+/// How often a lookup that raised `quota_exceeded` is logged, at most, per middleware.
+const QUOTA_LOG_EVERY: Duration = Duration::from_secs(60);
 
 /// Whether a `User-Agent` names a crawler, the only kind of agent whose verdict
 /// can be `verified` or `spoofed`. It errs toward a match, which costs a lookup.
@@ -77,9 +77,9 @@ pub type Warn = Arc<dyn Fn(&str) + Send + Sync>;
 /// A spent quota is a failed lookup here, as is a capped answer (one whose
 /// `cap_reached` is true, none today): the client raises a `quota_exceeded`
 /// error, so the request is let through with nothing attached and no condition
-/// is evaluated, or refused with [`Options::fail_closed`]. It is logged as an
-/// error, naming `quota_exceeded`, at most once a minute per middleware
-/// ([`Options::on_error`]).
+/// is evaluated, or refused with [`Options::fail_closed`]. Either is logged as
+/// an error, naming `quota_exceeded`, at most once a minute per middleware
+/// ([`Options::on_error`]), so a site whose key ran out hears of it.
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct Options {
@@ -126,8 +126,9 @@ pub struct Options {
 
     pub on_warn: Option<Warn>,
 
-    /// Where an error goes: a capped lookup, at most once a minute per
-    /// middleware, naming `quota_exceeded`. Defaults to `eprintln!`.
+    /// Where an error goes: a lookup that raised `quota_exceeded` (a spent
+    /// quota or a capped answer), at most once a minute per middleware, naming
+    /// `quota_exceeded`. Defaults to `eprintln!`.
     pub on_error: Option<Warn>,
 }
 
@@ -256,8 +257,8 @@ pub struct Core {
     on_warn: Option<Warn>,
     warned: Arc<Mutex<HashSet<String>>>,
     on_error: Option<Warn>,
-    /// When a capped lookup was last logged, shared by every clone.
-    capped_logged: Arc<Mutex<Option<Instant>>>,
+    /// When a `quota_exceeded` was last logged, shared by every clone.
+    quota_logged: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Core {
@@ -294,7 +295,7 @@ impl Core {
             on_warn: options.on_warn,
             warned: Arc::new(Mutex::new(HashSet::new())),
             on_error: options.on_error,
-            capped_logged: Arc::new(Mutex::new(None)),
+            quota_logged: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -350,8 +351,8 @@ impl Core {
         let served = match self.client.lookup_served(&ip, lookup).await {
             Ok(served) => served,
             Err(error) => {
-                if let Error::Capped { .. } = error {
-                    self.log_capped(Instant::now());
+                if error.kind() == ErrorKind::QuotaExceeded {
+                    self.log_quota_exceeded(Instant::now(), &error);
                 }
                 return Ok(Lookup {
                     blocked: self.fail_closed,
@@ -434,14 +435,15 @@ impl Core {
         Ok(())
     }
 
-    /// Logs a capped lookup as an error, unless one was logged within the last
-    /// minute: every request of a capped organization raises it, and one line
+    /// Logs a lookup that raised `quota_exceeded`, a capped answer or a spent
+    /// quota's 429, as an error, unless one was logged within the last minute:
+    /// every request of an organization past its quota raises it, and one line
     /// a minute is the loud signal a site that fails open gets.
-    fn log_capped(&self, now: Instant) {
-        let due = match self.capped_logged.lock() {
+    fn log_quota_exceeded(&self, now: Instant, error: &Error) {
+        let due = match self.quota_logged.lock() {
             Ok(mut last) => {
                 let due =
-                    last.is_none_or(|at| now.saturating_duration_since(at) >= CAPPED_LOG_EVERY);
+                    last.is_none_or(|at| now.saturating_duration_since(at) >= QUOTA_LOG_EVERY);
                 if due {
                     *last = Some(now);
                 }
@@ -457,8 +459,18 @@ impl Core {
         } else {
             "requests are let through with no answer attached"
         };
-        let message =
-            format!("a lookup raised quota_exceeded: {CAPPED_MESSAGE}. While it lasts, {outcome}.");
+        let message = match error {
+            Error::Capped { .. } => {
+                format!(
+                    "a lookup raised quota_exceeded: {CAPPED_MESSAGE}. While it lasts, {outcome}."
+                )
+            }
+            _ => format!(
+                "a lookup raised quota_exceeded. While it lasts, {outcome}. The API said{}: {}",
+                error.status().map(|status| format!(" (HTTP {status})")).unwrap_or_default(),
+                error.message()
+            ),
+        };
         match &self.on_error {
             Some(error) => error(&message),
             None => eprintln!("[vpndetection] error: {message}"),

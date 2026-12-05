@@ -199,6 +199,20 @@ pub struct Middleware {
     #[serde(rename = "invalidConditions")]
     pub invalid_conditions: Vec<InvalidConditionCase>,
     pub capped: CappedCase,
+    #[serde(rename = "quotaSpent")]
+    pub quota_spent: QuotaSpentCase,
+}
+
+/// A spent quota, as the API serves it and the middleware answers it: a 429
+/// with no `Retry-After` and no answer.
+#[derive(Deserialize)]
+pub struct QuotaSpentCase {
+    pub why: String,
+    pub status: u16,
+    pub headers: HashMap<String, String>,
+    pub body: Value,
+    pub condition: Value,
+    pub expect: CappedExpect,
 }
 
 /// A capped lookup, as the middleware answers it.

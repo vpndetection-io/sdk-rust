@@ -4,7 +4,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{AGENTS_ADDRESSES, AGENTS_TTL, Agents, CAPPED_LOG_EVERY, Core, Options};
+use super::{AGENTS_ADDRESSES, AGENTS_TTL, Agents, Core, Options, QUOTA_LOG_EVERY};
+use crate::{Error, ErrorKind};
 
 #[test]
 fn an_address_is_remembered_for_an_hour_from_its_first_agent() {
@@ -16,11 +17,12 @@ fn an_address_is_remembered_for_an_hour_from_its_first_agent() {
     assert_eq!(policy.max_capacity(), Some(AGENTS_ADDRESSES));
 }
 
-/// A capped lookup is logged at most once a minute per middleware, clones
-/// included, and again once the minute is past.
+/// A lookup that raised `quota_exceeded` is logged at most once a minute per
+/// middleware, clones included, a capped answer and a spent quota sharing the one
+/// limit, and again once the minute is past.
 #[test]
-fn a_capped_lookup_is_logged_once_a_minute() {
-    assert_eq!(CAPPED_LOG_EVERY, Duration::from_secs(60));
+fn a_quota_exceeded_is_logged_once_a_minute() {
+    assert_eq!(QUOTA_LOG_EVERY, Duration::from_secs(60));
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let sink = Arc::clone(&seen);
     let core = Core::new(Options::new().on_error(Arc::new(move |message: &str| {
@@ -28,17 +30,28 @@ fn a_capped_lookup_is_logged_once_a_minute() {
     })))
     .expect("core");
     let clone = core.clone();
+    let spent = Error::Api {
+        kind: ErrorKind::QuotaExceeded,
+        message: "the quota is used".to_owned(),
+        status: 429,
+        retry_after: None,
+    };
+    let capped = Error::Capped { result: Box::new(crate::bogon::bogon_lookup("10.0.0.1")) };
     let start = Instant::now();
     let minute = Duration::from_secs(60);
 
-    core.log_capped(start);
-    clone.log_capped(start + Duration::from_secs(1));
-    core.log_capped(start + minute - Duration::from_millis(1));
+    core.log_quota_exceeded(start, &capped);
+    clone.log_quota_exceeded(start + Duration::from_secs(1), &spent);
+    core.log_quota_exceeded(start + minute - Duration::from_millis(1), &capped);
     assert_eq!(seen.lock().unwrap().len(), 1, "within the minute, one line");
 
-    clone.log_capped(start + minute);
-    core.log_capped(start + minute + Duration::from_secs(30));
+    clone.log_quota_exceeded(start + minute, &spent);
+    core.log_quota_exceeded(start + minute + Duration::from_secs(30), &capped);
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 2, "a minute on, one more");
     assert!(seen.iter().all(|line| line.contains("quota_exceeded")), "{seen:?}");
+    assert!(
+        seen[1].contains("(HTTP 429): the quota is used"),
+        "a spent quota says what the API did: {seen:?}"
+    );
 }
