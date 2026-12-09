@@ -205,7 +205,10 @@ impl std::error::Error for ConditionError {}
 ///
 /// The shape is the one the README documents: an object is a condition, an
 /// array of objects is OR, an array of scalars is any-of, and an object whose
-/// keys are all `gte`/`gt`/`lte`/`lt` is a bound.
+/// keys are all `gte`/`gt`/`lte`/`lt` is a bound. Any other spelling
+/// (`{"gtee": 5}`) reads as a nested condition, which never matches a number:
+/// an answer that holds one is reported by its path, as
+/// [`on_missing_field`](crate::middleware::Options::on_missing_field) says.
 pub fn from_json(raw: &Json) -> Result<Conditions, ConditionError> {
     match raw {
         Json::Array(entries) => entries.iter().map(object).collect(),
@@ -284,7 +287,9 @@ pub(crate) fn matches(conditions: &[Condition], answer: &Json) -> bool {
 /// Below the top level only `asn.type` is gated: the detail objects hold
 /// members the answer may leave out whatever the plan (`vpn.confidence`,
 /// `vpn.method`), so a term on one the answer lacks matches nothing and is no
-/// plan gap.
+/// plan gap. A term that is an object laid over a served number, string or flag
+/// is reported by its path too, which is how a misspelled bound operator in a
+/// JSON policy (`resproxy.hits.gtee`) surfaces.
 pub(crate) fn missing_members(conditions: &[Condition], answer: &Json) -> Vec<String> {
     let mut missing: Vec<String> = Vec::new();
     for one in conditions {
@@ -304,13 +309,40 @@ fn collect_missing(condition: &Condition, served: &Json, missing: &mut Vec<Strin
             }
             continue;
         };
+        let Value::Nested(nested) = want else { continue };
         if member == "asn" {
-            if let Value::Nested(nested) = want {
-                let populated = got.as_object().is_some_and(|object| !object.is_empty());
-                let named = nested.0.get("type").is_some_and(|term| constraints(term) > 0);
-                let path = "asn.type".to_owned();
-                if populated && named && got.get("type").is_none() && !missing.contains(&path) {
-                    missing.push(path);
+            let populated = got.as_object().is_some_and(|object| !object.is_empty());
+            let named = nested.0.get("type").is_some_and(|term| constraints(term) > 0);
+            let path = "asn.type".to_owned();
+            if populated && named && got.get("type").is_none() && !missing.contains(&path) {
+                missing.push(path);
+            }
+        }
+        scalar_terms(nested, got, member, missing);
+    }
+}
+
+/// Reports a nested term laid over a served scalar by its path. It can never
+/// match: a misspelled bound operator reads as a nested condition
+/// (`{"hits": {"gtee": 5}}` on a number), and so does an object written where
+/// the answer holds a flag. A served list matches by element and a served null
+/// holds nothing to report, and a member a served object leaves out is silent
+/// (see [`missing_members`]).
+fn scalar_terms(nested: &Condition, served: &Json, path: &str, missing: &mut Vec<String>) {
+    match served {
+        Json::Object(_) => {
+            for (member, term) in &nested.0 {
+                if let (Value::Nested(inner), Some(got)) = (term, served.get(member)) {
+                    scalar_terms(inner, got, &format!("{path}.{member}"), missing);
+                }
+            }
+        }
+        Json::Array(_) | Json::Null => {}
+        _ => {
+            for (member, term) in &nested.0 {
+                let inner = format!("{path}.{member}");
+                if constraints(term) > 0 && !missing.contains(&inner) {
+                    missing.push(inner);
                 }
             }
         }

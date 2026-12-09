@@ -256,6 +256,77 @@ async fn an_optional_detail_member_the_answer_leaves_out_is_no_plan_gap() {
     assert!(err.to_string().contains("asn.type"), "{err}");
 }
 
+/// A misspelled bound operator reads as a nested condition, `{"hits": {"gtee": 5}}`, which
+/// never matches a number; the term is reported by its path through the missing-member report,
+/// an error under `Fail` and one warning under `Warn`, and a bound spelled right still blocks.
+#[tokio::test]
+async fn a_misspelled_bound_operator_in_a_json_policy_is_reported_as_a_missing_member() {
+    let stub = Stub::start([answer(
+        PUBLIC_IP,
+        json!({ "is_vpn": true, "is_resproxy": true, "resproxy": { "provider": "brightdata",
+        "first_seen": "2026-06-01", "last_seen": "2026-09-01", "hits": 7, "hits_days_pct": 42,
+        "providers_num": 2 } }),
+    )])
+    .await;
+    let policy = |term: serde_json::Value| from_json(&json!({ "resproxy": { "hits": term } }));
+    let cases = [
+        (json!({ "gtee": 5 }), "resproxy.hits.gtee"),
+        (json!({ "gte": 5, "ltt": 9 }), "resproxy.hits.ltt"),
+        (json!({ "GTE": 5 }), "resproxy.hits.GTE"),
+    ];
+    for (term, path) in cases {
+        let strict = serving(
+            &stub,
+            Options::new()
+                .block_condition(policy(term.clone()).expect("a readable policy"))
+                .on_missing_field(OnMissingField::Fail),
+        )
+        .await;
+        let err = Req::from(PUBLIC_IP).evaluate(&strict).await.expect_err(&term.to_string());
+        assert!(err.to_string().contains(path), "{term}: {err}");
+
+        let (seen, warn) = warnings();
+        let lenient = serving(
+            &stub,
+            Options::new().block_condition(policy(term.clone()).expect("readable")).on_warn(warn),
+        )
+        .await;
+        for _ in 0..2 {
+            let found = Req::from(PUBLIC_IP).evaluate(&lenient).await.expect("evaluate");
+            assert!(!found.blocked, "{term}: a misspelled operator matches nothing");
+        }
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1, "{term}: warned once: {seen:?}");
+        assert!(seen[0].contains(path), "{term}: {}", seen[0]);
+    }
+
+    // A scalar member given an object is reported the same way.
+    let strict = serving(
+        &stub,
+        Options::new()
+            .block_condition(
+                from_json(&json!({ "is_vpn": { "provider": "nordvpn" } })).expect("readable"),
+            )
+            .on_missing_field(OnMissingField::Fail),
+    )
+    .await;
+    let err = Req::from(PUBLIC_IP).evaluate(&strict).await.expect_err("an object over a flag");
+    assert!(err.to_string().contains("is_vpn.provider"), "{err}");
+
+    // The bound spelled right blocks and reports nothing.
+    let (seen, warn) = warnings();
+    let right = serving(
+        &stub,
+        Options::new()
+            .block_condition(policy(json!({ "gte": 5 })).expect("readable"))
+            .on_missing_field(OnMissingField::Fail)
+            .on_warn(warn),
+    )
+    .await;
+    assert!(Req::from(PUBLIC_IP).evaluate(&right).await.expect("evaluate").blocked);
+    assert!(seen.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn enriches_without_blocking_when_no_condition_is_configured() {
     let stub = Stub::start([answer(PUBLIC_IP, json!({ "is_vpn": true }))]).await;
