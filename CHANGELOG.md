@@ -2,6 +2,18 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.1.1 - 2026-12-09
+
+### Fixes
+
+- Middleware: a misspelled bound operator in a JSON policy is reported as a missing member ([`6d91f7d`](https://github.com/vpndetection-io/sdk-rust/commit/6d91f7db8a970fd01f90ce474dd3892391256fe2))
+- Middleware: an optional detail member the answer leaves out is no plan gap ([`a949224`](https://github.com/vpndetection-io/sdk-rust/commit/a94922428d1bd384c49d7202b83f1e4d61ca2507))
+- Middleware: a block condition holding a NaN is refused when it is built ([`59425e5`](https://github.com/vpndetection-io/sdk-rust/commit/59425e52008688de1f27aea16e3f4e0fc0e19d63))
+- Middleware: allow_bots sends the agents of 5 more crawlers ([`e545d3d`](https://github.com/vpndetection-io/sdk-rust/commit/e545d3d3d91e1ac5c5ffafe63eb71a2f5150c629))
+- Spec 2026.12.06: a public proxy flag turns false 90 days after the last sighting ([`41f9edd`](https://github.com/vpndetection-io/sdk-rust/commit/41f9edd9d5433de6f8970f78a8f3f26bc261c783))
+- Middleware: allow_bots sends the agents of 36 more crawlers ([`267e510`](https://github.com/vpndetection-io/sdk-rust/commit/267e5107b82c3659f98bea3c0d728b931f08132c))
+- Spec 2026.12.05.2: a proxy flag turns false 90 days after the last sighting ([`f6724cc`](https://github.com/vpndetection-io/sdk-rust/commit/f6724ccace533e6a6201122142940fc6f9077673))
+
 ## 7.1.0 - 2026-12-05
 
 ### Features
