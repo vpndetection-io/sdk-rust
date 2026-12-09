@@ -274,38 +274,44 @@ pub(crate) fn matches(conditions: &[Condition], answer: &Json) -> bool {
 }
 
 /// The members a condition names that this answer did not carry: a top-level
-/// member, or a paid one inside an object every plan gets, by its path
-/// (`asn.type`).
+/// member, or `asn.type`, the one paid member inside an object every plan gets,
+/// by its path.
 ///
 /// A field your plan does not include is absent rather than false, so a
 /// condition naming one can never match and the block would silently never
 /// fire. An empty object is a real answer, meaning the flag above it is false,
 /// so nothing inside one is reported: `vpn` present but `{}` is not a plan gap.
-/// A populated object carries every member the plan includes, so a member
-/// missing there is one.
+/// Below the top level only `asn.type` is gated: the detail objects hold
+/// members the answer may leave out whatever the plan (`vpn.confidence`,
+/// `vpn.method`), so a term on one the answer lacks matches nothing and is no
+/// plan gap.
 pub(crate) fn missing_members(conditions: &[Condition], answer: &Json) -> Vec<String> {
     let mut missing: Vec<String> = Vec::new();
     for one in conditions {
-        collect_missing(one, answer, "", &mut missing);
+        collect_missing(one, answer, &mut missing);
     }
     missing
 }
 
-fn collect_missing(condition: &Condition, served: &Json, prefix: &str, missing: &mut Vec<String>) {
+fn collect_missing(condition: &Condition, served: &Json, missing: &mut Vec<String>) {
     for (member, want) in &condition.0 {
         if constraints(want) == 0 {
             continue;
         }
-        let path = format!("{prefix}{member}");
         let Some(got) = served.get(member) else {
-            if !missing.contains(&path) {
-                missing.push(path);
+            if !missing.contains(member) {
+                missing.push(member.clone());
             }
             continue;
         };
-        if let (Value::Nested(nested), Some(object)) = (want, got.as_object()) {
-            if !object.is_empty() {
-                collect_missing(nested, got, &format!("{path}."), missing);
+        if member == "asn" {
+            if let Value::Nested(nested) = want {
+                let populated = got.as_object().is_some_and(|object| !object.is_empty());
+                let named = nested.0.get("type").is_some_and(|term| constraints(term) > 0);
+                let path = "asn.type".to_owned();
+                if populated && named && got.get("type").is_none() && !missing.contains(&path) {
+                    missing.push(path);
+                }
             }
         }
     }
