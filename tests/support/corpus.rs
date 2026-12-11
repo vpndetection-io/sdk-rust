@@ -18,6 +18,8 @@ pub struct Corpus {
     pub is_bogon: Vec<BogonCase>,
     #[serde(rename = "ipv4Mapped")]
     pub ipv4_mapped: Vec<MappedCase>,
+    #[serde(rename = "ipv6Spellings")]
+    pub ipv6_spellings: Vec<SpellingCase>,
     #[serde(rename = "bogonResponse")]
     pub bogon_response: BogonResponse,
     pub lookup: Vec<LookupCase>,
@@ -45,6 +47,15 @@ pub struct MappedCase {
     pub ip: String,
     pub carries: String,
     pub expect: bool,
+    pub why: String,
+}
+
+/// One IPv6 address and the spellings it arrives in, `carries` being its
+/// RFC 5952 text.
+#[derive(Deserialize)]
+pub struct SpellingCase {
+    pub carries: String,
+    pub ips: Vec<String>,
     pub why: String,
 }
 

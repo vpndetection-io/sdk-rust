@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 use moka::future::Cache;
 use serde::Deserialize;
 
-use crate::bogon::{bogon_lookup, is_bogon, unmapped};
+use crate::bogon::{bogon_lookup, canonical, is_bogon};
 use crate::database::DatabaseApi;
 use crate::entitlement::Entitlement;
 use crate::error::{Error, ErrorKind};
@@ -96,7 +96,9 @@ impl Client {
     /// while a request for their address is in flight, a batch's included, await
     /// that request rather than sending their own. An IPv4-mapped address
     /// (`::ffff:8.8.8.8`) is the IPv4 address it carries: judged, sent and cached
-    /// as that, so the answer names `8.8.8.8`.
+    /// as that, so the answer names `8.8.8.8`. Any other IPv6 address is sent and
+    /// cached as its RFC 5952 text, so `2A00:1450:0:0:0:0:0:1` and `2a00:1450::1`
+    /// are one cache entry and one request.
     ///
     /// A spent quota is a 429 without `Retry-After`, which fails the call as
     /// [`ErrorKind::QuotaExceeded`] and is never retried. An answer with
@@ -135,7 +137,7 @@ impl Client {
     async fn lookup_answered(&self, ip: &str, opts: LookupOptions) -> Result<Served, Error> {
         let timeout = self.call_timeout(opts.timeout)?;
         let retries = opts.retries.unwrap_or(self.0.retries);
-        let carried = unmapped(ip);
+        let carried = canonical(ip);
         let ip: &str = &carried;
         if is_bogon(ip) {
             return Ok(Served::new(bogon_lookup(ip)));
@@ -266,7 +268,9 @@ impl Client {
     ///
     /// With [`BatchOptions::user_agents`], each address named there is sent
     /// with its agent, and its answer cached and shared on the address and that
-    /// agent together, as [`Client::lookup`]'s is.
+    /// agent together, as [`Client::lookup`]'s is. An address is sent and cached
+    /// as `lookup` does, so one IPv6 address passed in several spellings is sent
+    /// once and answered under each spelling as passed.
     pub async fn lookup_batch<I, S>(
         &self,
         ips: I,
@@ -277,15 +281,16 @@ impl Client {
         S: AsRef<str>,
     {
         // An IPv4-mapped address is looked up as the IPv4 address it carries,
-        // with the agent named for the address as the caller passed it, once per
-        // pair, and its answer keyed as the caller passed it.
+        // and any other IPv6 address as its RFC 5952 text, with the agent named
+        // for the address as the caller passed it, once per pair, and its
+        // answer keyed as the caller passed it.
         let asked = dedupe(ips);
         let mut pairs: HashMap<String, Pair> = HashMap::with_capacity(asked.len());
         let wire: Vec<String> = asked
             .iter()
             .map(|ip| {
                 let agent = opts.agent_for(ip).map(str::to_owned);
-                let ip = unmapped(ip).into_owned();
+                let ip = canonical(ip).into_owned();
                 let key = answer_key(&ip, agent.as_deref()).into_owned();
                 pairs.entry(key.clone()).or_insert(Pair { key: key.clone(), ip, agent });
                 key
