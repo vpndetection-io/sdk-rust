@@ -71,9 +71,9 @@ pub type Warn = Arc<dyn Fn(&str) + Send + Sync>;
 ///
 /// Everything is optional, though you will want an [`Options::api_key`]: a free
 /// key answers the core answer on its organization's quota, while the hosting,
-/// CDN and proxy flags, `is_bot` and the AS's `type` come with the Data plan. A
-/// condition on a field the key's answer leaves out is reported missing by its
-/// path, never matched.
+/// CDN and proxy flags, `is_bot` and the AS's `type` come with a plan that
+/// answers them. A condition on a field the key's answer leaves out is reported
+/// missing by its path, never matched.
 ///
 /// A spent quota is a failed lookup here, as is a capped answer (one whose
 /// `cap_reached` is true, none today): the client raises a `quota_exceeded`

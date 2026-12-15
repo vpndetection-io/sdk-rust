@@ -18,7 +18,7 @@ Requires Rust 1.85 or newer. Everything is `async` and runs on tokio.
 
 ## Usage
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.vpndetection.io) and pass it in. A free key answers the core answer on its organization's quota: `ip`, `is_bogon`, `is_vpn`, Tor and relay detection with their detail, `is_anycast`, `hostname` (the reverse DNS name), country-level `location` and `asn` with the AS's country and RPKI status but without its `type`. Past the quota, each lookup fails as `QuotaExceeded` until the quota resets. The Data plan answers every field, at the volume you need.
+**Start with a free API key**, no card needed: create one in the [console](https://app.vpndetection.io) and pass it in. A free key answers the core answer on its organization's quota: `ip`, `is_bogon`, `is_vpn`, Tor and relay detection with their detail, `is_anycast`, `hostname` (the reverse DNS name), country-level `location` and `asn` with the AS's country and RPKI status but without its `type`. Past the quota, each lookup fails as `QuotaExceeded` until the quota resets. A paid plan answers more fields, at the volume you need ([pricing](https://vpndetection.io/pricing)).
 
 ```rust
 use vpndetection::{Client, ErrorKind};
@@ -46,20 +46,20 @@ match client.lookup("45.83.91.1").await {
 
 A spent quota is a `429` without `Retry-After`, which fails the call as `QuotaExceeded` and is never retried. See [Errors](#errors).
 
-### On the Data plan
+### On a paid plan
 
-The Data plan answers every field: `is_hosting`, `is_cdn` and the five proxy flags as well (`is_resproxy`, `is_dcproxy`, `is_mobproxy`, `is_ispproxy` and `is_pubproxy`; `is_ispproxy` and its `ispproxy` detail are for ISP proxies, proxy servers in datacenters on address space an internet service provider registers or announces), `is_bot` (whether a bot such as a crawler uses the address), the carrier and satellite flags, the five service flags (SSH, SMTP, web, DNS resolver and BitTorrent), `bot` (whose bot it is and whether its operator vouches for the address), city-level `location`, the network's `type` in `asn`, the `company` and the `abuse` contact, the provider (its ID and its name), confidence and last-seen detail behind each flag, and `user_agent` when you send one ([below](#is-that-crawler-real)). Its quotas differ only in how much they include. A lookup fails as `QuotaExceeded` once a key's organization has spent its quota with overage off, or reached its overage cap ([a capped answer](#errors)).
+A paid plan answers more fields, each plan its own set ([pricing](https://vpndetection.io/pricing)): `is_hosting`, `is_cdn` and the five proxy flags as well (`is_resproxy`, `is_dcproxy`, `is_mobproxy`, `is_ispproxy` and `is_pubproxy`; `is_ispproxy` and its `ispproxy` detail are for ISP proxies, proxy servers in datacenters on address space an internet service provider registers or announces), `is_bot` (whether a bot such as a crawler uses the address), the carrier and satellite flags, the five service flags (SSH, SMTP, web, DNS resolver and BitTorrent), `bot` (whose bot it is and whether its operator vouches for the address), city-level `location`, the network's `type` in `asn`, the `company` and the `abuse` contact, the provider (its ID and its name), confidence and last-seen detail behind each flag, and `user_agent` when you send one ([below](#is-that-crawler-real)). A lookup fails as `QuotaExceeded` once a key's organization has spent its quota with overage off, or reached its overage cap ([a capped answer](#errors)). A field your plan does not answer is absent from the answer.
 
 ```rust
 let result = client.lookup("45.83.91.1").await?;
 println!("{:?}", result.is_vpn);                // Some(true)
-println!("{:?}", result.is_hosting);            // Some(true), on a paid plan
+println!("{:?}", result.is_hosting);            // Some(true), on a plan that answers it
 
 if let Some(vpn) = result.vpn.as_deref() {
-    println!("{:?}", vpn.provider);             // Some("nordvpn"), on a paid plan
+    println!("{:?}", vpn.provider);             // Some("nordvpn"), on a plan that answers it
 }
 if let Some(bot) = result.bot.as_deref() {
-    println!("{:?}", bot.agents);               // Some(["Googlebot"]) for a crawler's address, on a paid plan
+    println!("{:?}", bot.agents);               // Some(["Googlebot"]) for a crawler's address, on a plan that answers it
 }
 ```
 
@@ -80,7 +80,7 @@ let client = Client::builder().api_key(key).timeout(Duration::from_secs(5)).buil
 
 ### Is that crawler real?
 
-Pass the `User-Agent` header of the request you are deciding on, and on a paid plan the answer carries `user_agent`: the agent it names and whether this address bears it out. A real Googlebot's address reads `verified`, and a scraper posing as Googlebot `spoofed`:
+Pass the `User-Agent` header of the request you are deciding on, and on a plan that answers it, the answer carries `user_agent`: the agent it names and whether this address bears it out. A real Googlebot's address reads `verified`, and a scraper posing as Googlebot `spoofed`:
 
 ```rust
 use vpndetection::{BatchOptions, LookupOptions, Verdict};
@@ -118,8 +118,8 @@ Same answer `lookup` would give for that address, and the same cost against your
 
 ```rust
 let acct = client.my_entitlement().await?;
-println!("{}", acct.plan.name);           // Data, what to show
-println!("{}", acct.plan.key);            // data_4, what to compare against
+println!("{}", acct.plan.name);           // the plan's name, what to show
+println!("{}", acct.plan.key);            // the plan's key, what to compare against
 println!("{}", acct.usage.requests);      // 580
 println!("{}", acct.usage.window_end);    // when the quota resets
 ```
