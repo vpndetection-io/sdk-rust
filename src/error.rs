@@ -6,7 +6,7 @@ use crate::lookup::Lookup;
 
 /// What a capped answer's error says: no figure, no plan.
 pub(crate) const CAPPED_MESSAGE: &str =
-    "the organization's lookups with every field are used; this answer has the basics";
+    "the organization's quota is used up; this answer has the basics";
 
 /// What every failure from this crate is.
 ///

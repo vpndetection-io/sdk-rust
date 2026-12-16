@@ -14,8 +14,7 @@ use support::{Route, Stub};
 use vpndetection::{BatchOptions, BotDetail, Error, ErrorKind, Lookup, is_bogon};
 
 /// What a capped answer's error says, exactly: no figure, no plan.
-const CAPPED_MESSAGE: &str =
-    "the organization's lookups with every field are used; this answer has the basics";
+const CAPPED_MESSAGE: &str = "the organization's quota is used up; this answer has the basics";
 
 #[test]
 fn is_bogon_matches_the_canonical_ranges() {

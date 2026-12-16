@@ -768,7 +768,7 @@ async fn a_capped_answer_raises_quota_exceeded_with_its_basics() {
         assert_eq!(err.status(), Some(200), "{what}");
         assert_eq!(
             err.message(),
-            "the organization's lookups with every field are used; this answer has the basics",
+            "the organization's quota is used up; this answer has the basics",
             "{what}"
         );
         assert_eq!(
