@@ -28,7 +28,7 @@ reqwest = { version = "0.13", default-features = false, features = ["form", "jso
 # 1.0.164 is the first serde_derive to take `#[serde(untagged)]` on a variant,
 # which every vocabulary's `Other` is (measured 2026-11-16).
 serde = { version = "1.0.164", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.157"
 # Below 3.21.0, GHSA-7gcf-g7xr-8hxj (`KeyValueMap`, which this crate never uses)
 # stays open: every release from 3.18.0 on needs Rust 1.88, past the 1.85 floor.
 serde_with = { version = "3", default-features = false, features = ["macros", "std"] }
