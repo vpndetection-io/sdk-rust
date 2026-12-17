@@ -2,6 +2,24 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.1.2 - 2026-12-17
+
+### Fixes
+
+- Require serde_json 1.0.157, past three of its advisories ([`c01e043`](https://github.com/vpndetection-io/sdk-rust/commit/c01e04309e7944de94c7e16faf353eab47202b34))
+- Cache: one entry for every spelling of an IPv6 address ([`b72f7e6`](https://github.com/vpndetection-io/sdk-rust/commit/b72f7e68135e75a1e71d2c2dbb577cf55af431cd))
+- Capped answer: say the organization's quota is used up ([`5d22afa`](https://github.com/vpndetection-io/sdk-rust/commit/5d22afa81d4f4a6ec38294dad684c0c9bcde86cc))
+- Spec 2026.12.14.3: a paid plan answers its own fields ([`2b4e310`](https://github.com/vpndetection-io/sdk-rust/commit/2b4e3103eddac91e33b9768787388c4368fbfe42))
+- Spec 2026.12.14: an ISP proxy's medium confidence names no confirmed seller ([`e705bfd`](https://github.com/vpndetection-io/sdk-rust/commit/e705bfd0dee3f0f4728a3c595b7949ab49ca146e))
+- Crawler terms: four more bots ([`44e373f`](https://github.com/vpndetection-io/sdk-rust/commit/44e373f71a82c8a9d7d386538213a15d003617a1))
+- Crawler terms: nine more bots ([`d7c6c31`](https://github.com/vpndetection-io/sdk-rust/commit/d7c6c3197b671955d987a9498cb9df756315008c))
+- Crawler terms: daum/ and www.deadlinkchecker.com ([`4415b4d`](https://github.com/vpndetection-io/sdk-rust/commit/4415b4d62db8f643039bb2c7727ef41bce4978ad))
+- Middleware: allow_bots sends the agents of 5 more crawlers ([`e43c849`](https://github.com/vpndetection-io/sdk-rust/commit/e43c8498295dc35e0d212ee4a0ca9c4b77c55ec3))
+- Middleware: allow_bots sends the agents of 4 more crawlers ([`78ab162`](https://github.com/vpndetection-io/sdk-rust/commit/78ab16246f60051e17b4f8ca779af82b387b4f08))
+- Middleware: allow_bots sends the agents of 7 more crawlers ([`a7ad9bc`](https://github.com/vpndetection-io/sdk-rust/commit/a7ad9bc2b625c2adf032876808e2f5bd99ff634e))
+- Middleware: allow_bots sends the agents of 9 more crawlers ([`299d057`](https://github.com/vpndetection-io/sdk-rust/commit/299d0574b3d458641c612ed198b5fc76a7ec6951))
+- Middleware: allow_bots sends the agents of 5 more crawlers ([`e65a887`](https://github.com/vpndetection-io/sdk-rust/commit/e65a887a1126db2981f70b370c1a72b1d140b5dd))
+
 ## 7.1.1 - 2026-12-09
 
 ### Fixes
