@@ -98,7 +98,9 @@ impl Client {
     /// (`::ffff:8.8.8.8`) is the IPv4 address it carries: judged, sent and cached
     /// as that, so the answer names `8.8.8.8`. Any other IPv6 address is sent and
     /// cached as its RFC 5952 text, so `2A00:1450:0:0:0:0:0:1` and `2a00:1450::1`
-    /// are one cache entry and one request.
+    /// are one cache entry and one request. A bogon with an IPv6 zone
+    /// (`fe80::1%eth0`, a link-local peer) is answered locally too, naming the
+    /// text as passed.
     ///
     /// A spent quota is a 429 without `Retry-After`, which fails the call as
     /// [`ErrorKind::QuotaExceeded`] and is never retried. An answer with

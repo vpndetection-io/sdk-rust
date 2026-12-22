@@ -14,12 +14,13 @@ use crate::models::{AbuseContact, Asn, Company, Location, LookupResponse};
 /// IPv6 equivalents and the 6to4 and Teredo ranges that wrap them.
 ///
 /// These can never be VPN or proxy infrastructure, so the client answers them
-/// itself and they never cost a request. [`Client::is_bogon`] is the same
-/// check, for code that already holds a client.
+/// itself and they never cost a request. An IPv6 zone (`fe80::1%eth0`) is left
+/// out of the judgment. [`Client::is_bogon`] is the same check, for code that
+/// already holds a client.
 ///
 /// [`Client::is_bogon`]: crate::Client::is_bogon
 pub fn is_bogon(ip: &str) -> bool {
-    let Ok(addr) = IpAddr::from_str(ip) else {
+    let Ok(addr) = IpAddr::from_str(without_zone(ip)) else {
         return false;
     };
     // An IPv4-mapped address is judged as the IPv4 address it carries: read
@@ -28,6 +29,16 @@ pub fn is_bogon(ip: &str) -> bool {
     let addr = addr.to_canonical();
     let table: &[IpNet] = if addr.is_ipv4() { &PREFIXES_V4 } else { &PREFIXES_V6 };
     table.iter().any(|net| net.contains(&addr))
+}
+
+/// An address without its zone, which names an interface of the host that wrote
+/// it and is no part of the address. Only IPv6 has one (RFC 4007), so any other
+/// text is left whole.
+fn without_zone(ip: &str) -> &str {
+    match ip.split_once('%') {
+        Some((address, zone)) if address.contains(':') && !zone.is_empty() => address,
+        _ => ip,
+    }
 }
 
 /// What a lookup judges, sends and caches an address as, so that every spelling

@@ -73,6 +73,29 @@ async fn an_ipv4_mapped_address_is_the_ipv4_address_it_carries() {
     }
 }
 
+// A link-local peer arrives with its zone, and the API refuses one sent to it.
+#[tokio::test]
+async fn a_zoned_bogon_is_answered_locally_under_the_text_passed() {
+    let zoned = ["fe80::1%eth0", "::1%lo", "fe80::1%12", "::ffff:10.0.0.1%eth0"];
+    let stub = Stub::start([]).await;
+    let client = stub.client().build().expect("build");
+
+    for ip in zoned {
+        let result = client.lookup(ip).await.unwrap_or_else(|e| panic!("{ip}: {e}"));
+        assert!(result.is_bogon, "{ip}");
+        assert_eq!(result.ip, ip);
+    }
+    let got = client.lookup_batch(zoned, BatchOptions::new()).await;
+
+    assert_eq!(got.keys().collect::<Vec<_>>(), zoned);
+    for (ip, answer) in &got {
+        let answer = answer.as_ref().unwrap_or_else(|e| panic!("{ip}: {e}"));
+        assert!(answer.is_bogon, "{ip}");
+        assert_eq!(&answer.ip, ip);
+    }
+    assert_eq!(stub.count(), 0, "a bogon is answered with no request");
+}
+
 #[tokio::test]
 async fn a_bogon_is_answered_locally_in_the_widest_shape() {
     let data = corpus::load();
