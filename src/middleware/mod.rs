@@ -25,7 +25,7 @@ use serde_json::Value as Json;
 pub use condition::{Bound, Condition, ConditionError, Conditions, Value, from_json};
 pub use selectors::{IpSelector, RequestView, framework_ip, header, xff};
 
-use crate::bogon::canonical;
+use crate::bogon::{canonical, without_zone};
 use crate::error::CAPPED_MESSAGE;
 use crate::{Client, Error, ErrorKind, LookupOptions, Verdict, is_bogon};
 
@@ -332,23 +332,29 @@ impl Core {
                 error: Some(Arc::new(Error::Config("no client address on the request".to_owned()))),
             });
         }
-        if is_bogon(&ip) {
+        let bogon = is_bogon(&ip);
+        if bogon {
             // Expected in local development. Anywhere else it means a proxy
-            // sits in front and its own address is what reached us.
+            // sits in front and its own address is what reached us. The zone
+            // is left out: any text may follow its `%`, a visitor's included.
             self.warn_once(
                 NOT_PUBLIC,
                 &format!(
-                    "resolved the client address as {ip}, which is not a public address. If this \
+                    "resolved the client address as {}, which is not a public address. If this \
                      application runs behind a proxy or load balancer, configure its \
-                     trusted-proxy setting or pass an ip_selector that reads your edge's header."
+                     trusted-proxy setting or pass an ip_selector that reads your edge's header.",
+                    without_zone(&ip)
                 ),
             );
         }
 
         let mut lookup = LookupOptions::new();
+        // A bogon is answered here and its agent never sent, so none is remembered.
         let claim = match &self.agents {
-            Some(agents) => agents.claim(&ip, (view.header)("user-agent").as_deref()).await,
-            None => None,
+            Some(agents) if !bogon => {
+                agents.claim(&ip, (view.header)("user-agent").as_deref()).await
+            }
+            _ => None,
         };
         let agent = match &claim {
             Some(Claim::Sent(agent)) => Some(agent),

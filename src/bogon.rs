@@ -34,7 +34,7 @@ pub fn is_bogon(ip: &str) -> bool {
 /// An address without its zone, which names an interface of the host that wrote
 /// it and is no part of the address. Only IPv6 has one (RFC 4007), so any other
 /// text is left whole.
-fn without_zone(ip: &str) -> &str {
+pub(crate) fn without_zone(ip: &str) -> &str {
     match ip.split_once('%') {
         Some((address, zone)) if address.contains(':') && !zone.is_empty() => address,
         _ => ip,

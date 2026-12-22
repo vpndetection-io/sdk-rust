@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{AGENTS_ADDRESSES, AGENTS_TTL, Agents, Core, Options, QUOTA_LOG_EVERY};
+use super::{AGENTS_ADDRESSES, AGENTS_TTL, Agents, Core, Options, QUOTA_LOG_EVERY, RequestView};
 use crate::{Error, ErrorKind};
 
 #[test]
@@ -15,6 +15,27 @@ fn an_address_is_remembered_for_an_hour_from_its_first_agent() {
     assert_eq!(policy.time_to_live(), Some(AGENTS_TTL), "counted from the entry's write");
     assert_eq!(policy.time_to_idle(), None, "a read would extend the hour");
     assert_eq!(policy.max_capacity(), Some(AGENTS_ADDRESSES));
+}
+
+/// A bogon is answered here and its agent never sent, so it takes no room among
+/// the addresses whose agents are remembered, which a visitor writing a private
+/// address a request into a trusted header would otherwise fill.
+#[tokio::test]
+async fn an_address_that_is_not_public_takes_no_room_for_its_agent() {
+    let options = Options::new().allow_bots(true).on_warn(Arc::new(|_: &str| {}));
+    let core = Core::new(options).expect("core");
+    let header = |name: &str| (name == "user-agent").then(|| "Googlebot/2.1".to_owned());
+
+    for ip in ["10.0.0.1", "fe80::1%eth0"] {
+        let framework_ip = || Some(ip.to_owned());
+        let view = RequestView { header: &header, framework_ip: &framework_ip };
+        let found = core.evaluate(&view).await.expect("evaluate");
+        assert!(found.result.is_some_and(|result| result.is_bogon), "{ip}");
+    }
+
+    let seen = &core.agents.as_ref().expect("allow_bots").seen;
+    seen.run_pending_tasks().await;
+    assert_eq!(seen.entry_count(), 0);
 }
 
 /// A lookup that raised `quota_exceeded` is logged at most once a minute per
