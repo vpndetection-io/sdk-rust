@@ -212,6 +212,18 @@ pub struct Middleware {
     pub capped: CappedCase,
     #[serde(rename = "quotaSpent")]
     pub quota_spent: QuotaSpentCase,
+    #[serde(rename = "bogonWarning")]
+    pub bogon_warning: BogonWarningCase,
+}
+
+/// Client addresses that are not public, all served to one middleware, and how
+/// many warnings come of them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BogonWarningCase {
+    pub why: String,
+    pub ips: Vec<String>,
+    pub warnings: usize,
 }
 
 /// A spent quota, as the API serves it and the middleware answers it: a 429
