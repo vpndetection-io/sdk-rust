@@ -2,6 +2,19 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.1.3 - 2026-12-22
+
+### Fixes
+
+- Middleware: keep no crawler agent for a non-public address ([`3f40948`](https://github.com/vpndetection-io/sdk-rust/commit/3f409487018b2037bac446f4eff83acf28da3c9b))
+- Spec 2026.12.22: the ISP proxy confidence levels reworded ([`4183c22`](https://github.com/vpndetection-io/sdk-rust/commit/4183c22f222e2f4b58d7f38d36426f8737c86965))
+- Middleware: warn once of a client address that is not public ([`7fcb7ea`](https://github.com/vpndetection-io/sdk-rust/commit/7fcb7ea45d412c977c0100ab5a772ada3eef1bec))
+- Answer a zoned bogon such as fe80::1%eth0 locally ([`5acf284`](https://github.com/vpndetection-io/sdk-rust/commit/5acf28406e3cca05a61781187cfc6dfff1f7b059))
+- Crawler terms: six more bots ([`70f8708`](https://github.com/vpndetection-io/sdk-rust/commit/70f870861812098d6026e67011a9025fd9713e68))
+- Crawler terms: six more bots ([`233dd58`](https://github.com/vpndetection-io/sdk-rust/commit/233dd581e072a2c98e0640a7fe19ea40a18cc113))
+- Crawler terms: seven more bots ([`0d4acd4`](https://github.com/vpndetection-io/sdk-rust/commit/0d4acd4f1e90ac5dedc4f326fdcd3b215d529760))
+- Crawler terms: Adyen and AlertSite ([`fa50cb6`](https://github.com/vpndetection-io/sdk-rust/commit/fa50cb64f8b8aac5baac2e357d77da7eb73dc05a))
+
 ## 7.1.2 - 2026-12-17
 
 ### Fixes
