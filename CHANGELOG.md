@@ -2,6 +2,18 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.1.4 - 2026-12-23
+
+### Fixes
+
+- Middleware: allow_bots sends at most the 1024 bytes of an agent the API reads ([`cee195b`](https://github.com/vpndetection-io/sdk-rust/commit/cee195b49d8453e8366ccf599fe252f324d34cfb))
+- Middleware: allow_bots remembers only a public address ([`453168a`](https://github.com/vpndetection-io/sdk-rust/commit/453168a28b1521e7059b0929471657444bd42648))
+- Require moka 0.12.16, past a double free in crossbeam-channel ([`8022177`](https://github.com/vpndetection-io/sdk-rust/commit/80221770c871f60d6b9fb7ed958f56e5b0f5e874))
+- Require url 2.5.9 and bytes 1.11.1, past their advisories ([`8975f68`](https://github.com/vpndetection-io/sdk-rust/commit/8975f681f0e8fb9847dc6152cafb1f39ad00c494))
+- Require rustls 0.23.46 and rustls-webpki 0.103.16, past their advisories ([`85fa93a`](https://github.com/vpndetection-io/sdk-rust/commit/85fa93a08efd252ff5e07d0b43cdba3e0d2eb827))
+- Spec 2026.12.22.2: a spent quota, in place of an allowance ([`3d342a4`](https://github.com/vpndetection-io/sdk-rust/commit/3d342a4ac754d5c73120f45867edbcc6eaa5e16b))
+- Middleware: allow_bots sends the User-Agent of 14 more named crawlers ([`009d9de`](https://github.com/vpndetection-io/sdk-rust/commit/009d9de190055916f2046d699732d9a5b1977bdd))
+
 ## 7.1.3 - 2026-12-22
 
 ### Fixes
