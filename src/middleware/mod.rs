@@ -39,6 +39,9 @@ pub const DEFAULT_RETRIES: u32 = 0;
 /// remembered, which is an hour from its first.
 pub const MAX_AGENTS_PER_ADDRESS: usize = 4;
 
+/// The most of a `User-Agent` the API reads, in bytes.
+const AGENT_BYTES: usize = 1024;
+
 /// How long an address's crawler agents are remembered: the client's default
 /// cache TTL.
 const AGENTS_TTL: Duration = Duration::from_secs(60 * 60);
@@ -120,7 +123,8 @@ pub struct Options {
     /// names a crawler, and never refuse a request whose answer's `user_agent`
     /// verdict is `verified`, whatever [`Options::block_condition`] matches; the
     /// answer is still attached. Any other agent, or none, is not sent, since its
-    /// verdict could only be `not_bot`. Nor is any sent unless the selector
+    /// verdict could only be `not_bot`. Only its first 1024 bytes are sent, as
+    /// much as the API reads. Nor is any sent unless the selector
     /// answers a public address, written with no zone and nothing else. One
     /// address is looked up with at most
     /// [`MAX_AGENTS_PER_ADDRESS`] crawler agents an hour: past those its lookup
@@ -549,7 +553,7 @@ impl Agents {
     /// What this request's agent comes to, or `None` when it names no crawler
     /// or `ip` is no public address.
     async fn claim(&self, ip: &str, header: Option<&str>) -> Option<Claim> {
-        let agent = header.map(str::trim).filter(|agent| names_crawler(agent))?;
+        let agent = header.map(|h| as_read(h.trim())).filter(|agent| names_crawler(agent))?;
         let address = public_address(ip)?;
         let known = self.seen.get_with(address, async { Arc::default() }).await;
         let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
@@ -563,6 +567,16 @@ impl Agents {
         known.push(hash);
         Some(Claim::Sent(agent.to_owned()))
     }
+}
+
+/// What the API reads of an agent. Sent whole, a long one made a URL too long to
+/// be served, so the lookup failed and the request was let through.
+fn as_read(agent: &str) -> &str {
+    let mut end = agent.len().min(AGENT_BYTES);
+    while !agent.is_char_boundary(end) {
+        end -= 1;
+    }
+    &agent[..end]
 }
 
 /// The text a public address's agents are remembered under: the one the client

@@ -146,6 +146,25 @@ async fn off_sends_no_agent_and_lets_no_crawler_through() {
     assert_eq!(agents_sent(&stub.requests()[0]), Vec::<String>::new());
 }
 
+// The API reads an agent's first 1024 bytes. Sent whole, a long one made a URL
+// too long to send, so the lookup failed and the visitor was let through.
+#[tokio::test]
+async fn a_long_agent_is_cut_to_what_the_api_reads() {
+    let ascii = format!("Examplebot/1.0 {}", "!".repeat(30_000));
+    // The 1024th byte falls inside a character here, which is left off whole.
+    let accented = format!("bot{}", "\u{e9}".repeat(30_000));
+    for (agent, read) in [(&ascii, &ascii[..1024]), (&accented, &accented[..1023])] {
+        let stub = Stub::start([answer(Some("spoofed"))]).await;
+        let core = core(&stub, Options::new().allow_bots(true));
+
+        let found = evaluate(&core, Some(agent)).await.expect("evaluated");
+
+        assert!(found.error.is_none(), "{:?}", found.error.map(|e| e.kind()));
+        assert!(found.blocked, "a long agent got past the condition");
+        assert_eq!(agents_in_order(&stub), [Some(read.to_owned())]);
+    }
+}
+
 #[tokio::test]
 async fn an_absent_or_empty_header_sends_none() {
     for header in [None, Some(""), Some("   ")] {
