@@ -55,7 +55,7 @@ It prints `limit`, since NordVPN runs that address in Sydney. Ten seconds are pl
 
 The two seconds matter. Left alone, the client waits up to 30 for each of three tries, which is a long time to look at a Run button.
 
-If your server hands you a `SocketAddr`, pass `addr.ip().to_string()`. With the port still on it, `138.199.33.96:443` is refused as `not a valid IP address`. Behind a load balancer or a CDN you'd be checking its address, and [the visitor's is in a header](https://docs.vpndetection.io/get-started/visitor-address?utm_source=readme&utm_medium=referral&utm_campaign=sdk-rust). In axum, [the middleware](https://docs.vpndetection.io/integrations/axum?utm_source=readme&utm_medium=referral&utm_campaign=sdk-rust) can read it for you.
+If your server hands you a `SocketAddr`, pass `addr.ip().to_string()`. With the port still on it, `138.199.33.96:443` is refused as `not a valid IP address`. Behind a load balancer or a CDN you'd be checking its address, and [the visitor's is in a header](https://docs.vpndetection.io/get-started/visitor-address?utm_source=readme&utm_medium=referral&utm_campaign=sdk-rust). In axum, [the middleware](https://docs.vpndetection.io/sdks/axum?utm_source=readme&utm_medium=referral&utm_campaign=sdk-rust) can read it for you.
 
 A `Client` is a handle, so clone it into as many tasks as you like. They all share one cache and one set of connections, which two clients built separately don't.
 
