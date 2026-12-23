@@ -21,7 +21,7 @@ use vpndetection::{Client, ErrorKind, Lookup};
 /// base-URL option, which is what makes that option worth testing.
 pub const STAGING: &str = "https://api-staging.vpndetection.io";
 
-/// A stable VPN address, and the one the README teaches.
+/// A stable VPN address.
 pub const PROBE: &str = "45.83.91.1";
 
 const RUNG_COUNT: usize = 5;

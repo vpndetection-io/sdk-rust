@@ -89,8 +89,9 @@ impl Deref for Lookup {
 /// know whether an address is flagged. Read the `Option` itself wherever absent
 /// and false must be told apart, which is the whole reason they are options.
 ///
-/// `result.is_hosting.unwrap_or(false)` says the same thing and is what the
-/// README teaches; these exist so a long match arm does not have to.
+/// `result.is_hosting.unwrap_or(false)` says the same thing; these exist so a
+/// long match arm does not have to. The README warns against either for a field
+/// the key's plan may leave out.
 impl Lookup {
     pub fn is_hosting_or_false(&self) -> bool {
         self.is_hosting.unwrap_or(false)
