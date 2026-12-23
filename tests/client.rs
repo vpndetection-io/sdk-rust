@@ -251,13 +251,13 @@ async fn the_client_timeout_bounds_the_database_calls() {
     }
 }
 
-/// A 429 with no Retry-After is a spent allowance, and retrying it is hammering
-/// a quota that will not recover until its window rolls over.
+/// A 429 with no Retry-After is a spent quota, and retrying it is hammering a
+/// quota that will not recover until it resets.
 #[tokio::test]
 async fn a_spent_quota_is_never_retried() {
     let stub = Stub::start([(
         "/9.9.9.9".to_owned(),
-        Route::json(429, r#"{"error":"request allowance exceeded"}"#),
+        Route::json(429, r#"{"error":"request quota exceeded"}"#),
     )])
     .await;
     let client = stub.client().no_cache().retries(5).build().expect("build");
@@ -860,19 +860,19 @@ async fn an_is_vpn_that_is_no_boolean_is_a_retried_server_error() {
 }
 
 /// A 429 without `Retry-After` is a lookup with no key past its address's
-/// allowance for the day: sent once however many retries are allowed, and the
-/// API's message reaches the caller as `quota_exceeded`. A batch is refused
-/// whole, so every address carries that error.
+/// quota: sent once however many retries are allowed, and the API's message
+/// reaches the caller as `quota_exceeded`. A batch is refused whole, so every
+/// address carries that error.
 #[tokio::test]
-async fn a_keyless_lookup_past_its_days_allowance_is_sent_once() {
-    const SPENT: &str = "lookups without an API key are used up for today; a free key answers on: https://app.vpndetection.io/auth/signup";
+async fn a_keyless_lookup_past_its_quota_is_sent_once() {
+    const SPENT: &str = "this address's quota without an API key is used until it resets; a free key answers on: https://app.vpndetection.io/auth/signup?utm_source=api&utm_medium=referral&utm_campaign=keyless-limit";
     let body = serde_json::json!({ "error": SPENT }).to_string();
 
     let stub = Stub::start([("/9.9.9.9".to_owned(), Route::json(429, body.clone()))]).await;
     let client = stub.client().no_cache().retries(5).build().expect("build");
-    let err = client.lookup("9.9.9.9").await.expect_err("a spent allowance");
+    let err = client.lookup("9.9.9.9").await.expect_err("a spent quota");
     assert_eq!(err.kind(), ErrorKind::QuotaExceeded, "{err}");
-    assert!(!err.retryable(), "a spent allowance is never worth another attempt");
+    assert!(!err.retryable(), "a spent quota is never worth another attempt");
     assert!(err.message().contains(SPENT), "the API's message reaches the caller: {err}");
     assert_eq!(stub.count(), 1, "the lookup was sent more than once");
 
