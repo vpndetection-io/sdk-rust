@@ -328,7 +328,7 @@ Each redirect URI must be https on a public host name, or http on a loopback add
 
 ### TLS backends
 
-`rustls` is the default, so the crate builds with no system libraries at all. If you would rather link the platform's TLS, or you already depend on `reqwest` with its own defaults and want one backend rather than two:
+Every request goes over `rustls`, so the crate builds with no system libraries at all. The `native-tls` feature turns on `reqwest`'s own default backend instead, and since `reqwest` 0.13 that is `rustls` too, so it does not link the platform's TLS. You only need it to match a `reqwest` you already depend on with its own defaults:
 
 ```toml
 vpndetection = { version = "7", default-features = false, features = ["native-tls"] }
