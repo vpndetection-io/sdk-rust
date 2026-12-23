@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 use support::{Call, Route, Stub, corpus};
+use vpndetection::ErrorKind;
 use vpndetection::middleware::{
     Condition, ConditionError, Core, Lookup, MAX_AGENTS_PER_ADDRESS, OnMissingField, Options,
     RequestView, Warn, names_crawler,
@@ -306,6 +307,43 @@ async fn an_ipv4_mapped_spelling_shares_the_bound_of_the_address_it_carries() {
         evaluate_from(&core, peer, Some(&crawler(n + 2))).await.expect("evaluated");
     }
     assert_eq!(agents_reaching(&stub), MAX_AGENTS_PER_ADDRESS, "4 spellings of {PEER}");
+}
+
+// A zone is free text a visitor can write into a header a selector trusts, so a
+// new one must not earn the address four more agents. Such a text is still looked
+// up as written, without an agent, and fails as it did.
+#[tokio::test]
+async fn a_zone_earns_a_public_address_no_more_agents() {
+    const ADDRESS: &str = "2606:4700:4700::1111";
+    for fail_closed in [false, true] {
+        let stub = Stub::start(verified_bot_for([ADDRESS.to_owned()])).await;
+        for zone in 0..3 {
+            let refused = Route::json(400, r#"{"error":"invalid IP address"}"#);
+            stub.route(format!("/{ADDRESS}%25z{zone}"), refused);
+        }
+        let client = stub.client().api_key("key").no_cache().retries(0).build().expect("build");
+        let options = Options::new().client(client).allow_bots(true).fail_closed(fail_closed);
+        let core = Core::new(options).expect("core");
+
+        for n in 1..=4 {
+            evaluate_from(&core, ADDRESS, Some(&crawler(n))).await.expect("evaluated");
+        }
+        assert_eq!(agents_reaching(&stub), 4, "the address's own four");
+
+        for zone in 0..3 {
+            let peer = format!("{ADDRESS}%z{zone}");
+            for n in 5..=8 {
+                let found =
+                    evaluate_from(&core, &peer, Some(&crawler(n))).await.expect("evaluated");
+                let error = found.error.expect("the lookup of a zoned address fails");
+                assert_eq!(error.kind(), ErrorKind::BadRequest, "{peer}: {error}");
+                assert_eq!(found.blocked, fail_closed, "{peer}");
+                assert!(found.result.is_none(), "{peer}");
+            }
+        }
+        assert_eq!(stub.count(), 16, "each zoned lookup was sent, as before");
+        assert_eq!(agents_reaching(&stub), 4, "a new zone text earns no agent");
+    }
 }
 
 #[tokio::test]

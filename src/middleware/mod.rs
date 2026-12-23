@@ -17,6 +17,7 @@ mod selectors;
 use std::collections::HashSet;
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -119,7 +120,9 @@ pub struct Options {
     /// names a crawler, and never refuse a request whose answer's `user_agent`
     /// verdict is `verified`, whatever [`Options::block_condition`] matches; the
     /// answer is still attached. Any other agent, or none, is not sent, since its
-    /// verdict could only be `not_bot`. One address is looked up with at most
+    /// verdict could only be `not_bot`. Nor is any sent unless the selector
+    /// answers a public address, written with no zone and nothing else. One
+    /// address is looked up with at most
     /// [`MAX_AGENTS_PER_ADDRESS`] crawler agents an hour: past those its lookup
     /// sends none, and a request passes as a crawler only where the answer's
     /// `bot.verified` is true. A free key is never answered a verdict, so nothing
@@ -332,8 +335,7 @@ impl Core {
                 error: Some(Arc::new(Error::Config("no client address on the request".to_owned()))),
             });
         }
-        let bogon = is_bogon(&ip);
-        if bogon {
+        if is_bogon(&ip) {
             // Expected in local development. Anywhere else it means a proxy
             // sits in front and its own address is what reached us. The zone
             // is left out: any text may follow its `%`, a visitor's included.
@@ -349,12 +351,9 @@ impl Core {
         }
 
         let mut lookup = LookupOptions::new();
-        // A bogon is answered here and its agent never sent, so none is remembered.
         let claim = match &self.agents {
-            Some(agents) if !bogon => {
-                agents.claim(&ip, (view.header)("user-agent").as_deref()).await
-            }
-            _ => None,
+            Some(agents) => agents.claim(&ip, (view.header)("user-agent").as_deref()).await,
+            None => None,
         };
         let agent = match &claim {
             Some(Claim::Sent(agent)) => Some(agent),
@@ -547,12 +546,12 @@ impl Agents {
         Self { seen, hasher: RandomState::new() }
     }
 
-    /// What this request's agent comes to, or `None` when it names no crawler.
-    /// An address is held under the text the client sends it as, so every
-    /// spelling of one shares its bound.
+    /// What this request's agent comes to, or `None` when it names no crawler
+    /// or `ip` is no public address.
     async fn claim(&self, ip: &str, header: Option<&str>) -> Option<Claim> {
         let agent = header.map(str::trim).filter(|agent| names_crawler(agent))?;
-        let known = self.seen.get_with(canonical(ip).into_owned(), async { Arc::default() }).await;
+        let address = public_address(ip)?;
+        let known = self.seen.get_with(address, async { Arc::default() }).await;
         let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
         let hash = self.hasher.hash_one(agent);
         if known.contains(&hash) {
@@ -564,6 +563,18 @@ impl Agents {
         known.push(hash);
         Some(Claim::Sent(agent.to_owned()))
     }
+}
+
+/// The text a public address's agents are remembered under: the one the client
+/// sends it as, so every spelling of it shares one bound. `None` for anything
+/// else. A bogon's agent is never sent, and a zoned address or other text is no
+/// address, which a visitor writing a header the selector trusts could change to
+/// earn four more agents each time, or lengthen to have it all kept.
+fn public_address(ip: &str) -> Option<String> {
+    if ip.parse::<IpAddr>().is_err() || is_bogon(ip) {
+        return None;
+    }
+    Some(canonical(ip).into_owned())
 }
 
 #[cfg(test)]

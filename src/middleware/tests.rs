@@ -38,6 +38,37 @@ async fn an_address_that_is_not_public_takes_no_room_for_its_agent() {
     assert_eq!(seen.entry_count(), 0);
 }
 
+/// A visitor can write any text into a header a selector trusts, so only a public
+/// address takes room among those remembered: 8 KB of other text is not kept.
+#[tokio::test]
+async fn text_that_is_no_public_address_is_not_remembered() {
+    let options = Options::new()
+        .allow_bots(true)
+        .base_url("http://127.0.0.1:9")
+        .on_warn(Arc::new(|_: &str| {}));
+    let core = Core::new(options).expect("core");
+    let header = |name: &str| (name == "user-agent").then(|| "Googlebot/2.1".to_owned());
+    let long = "z".repeat(8192);
+
+    for ip in [
+        format!("9.9.9.9 {long}"),
+        format!("2606:4700:4700::1111%{long}"),
+        "::ffff:9.9.9.9%eth0".to_owned(),
+        "9.9.9.9:443".to_owned(),
+        "[2606:4700:4700::1111]".to_owned(),
+        "example.com".to_owned(),
+    ] {
+        let framework_ip = || Some(ip.clone());
+        let view = RequestView { header: &header, framework_ip: &framework_ip };
+        let found = core.evaluate(&view).await.expect("evaluate");
+        assert!(found.error.is_some(), "{ip:.40}: looked up, and failed");
+    }
+
+    let seen = &core.agents.as_ref().expect("allow_bots").seen;
+    seen.run_pending_tasks().await;
+    assert_eq!(seen.entry_count(), 0);
+}
+
 /// A lookup that raised `quota_exceeded` is logged at most once a minute per
 /// middleware, clones included, a capped answer and a spent quota sharing the one
 /// limit, and again once the minute is past.
