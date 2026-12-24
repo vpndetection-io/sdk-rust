@@ -1378,6 +1378,27 @@ async fn a_key_is_trimmed_and_a_blank_one_is_no_key() {
     assert_eq!(calls[3].header("authorization"), Some("Bearer key"));
 }
 
+/// A key holding a character past ASCII goes out as its UTF-8 bytes. Built as a
+/// `String` header value it failed every call as a retried `network` error with
+/// nothing sent, through 7.1.4.
+#[tokio::test]
+async fn a_key_holding_characters_past_ascii_is_sent_as_utf8() {
+    let list = "/api/v1/database/list".to_owned();
+    let stub = Stub::start([(list, Route::ok(r#"{"databases":[]}"#))]).await;
+    let keys = ["sk-t\u{e9}st", "sk-\u{4e2d}\u{6587}", "sk\u{2028}test"];
+
+    for key in keys {
+        let client = stub.client().api_key(key).retries(0).build().expect(key);
+        client.database().list().await.expect(key);
+    }
+
+    let calls = stub.requests();
+    assert_eq!(calls.len(), keys.len());
+    for (call, key) in calls.iter().zip(keys) {
+        assert_eq!(call.header("authorization"), Some(format!("Bearer {key}").as_str()));
+    }
+}
+
 /// reqwest failed every call with such a key as a retried `network` error with
 /// nothing sent (5.9.0), and a tab went out on the wire.
 #[test]

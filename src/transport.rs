@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use chrono::TimeZone;
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, RETRY_AFTER};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue, RETRY_AFTER};
 use serde::de::DeserializeOwned;
 
 use crate::error::{Error, ErrorKind, kind_for_status};
@@ -17,12 +17,18 @@ use crate::error::{Error, ErrorKind, kind_for_status};
 pub(crate) struct Transport {
     http: reqwest::Client,
     base_url: String,
-    api_key: Option<String>,
+    /// `Bearer <key>`, built once from the key's UTF-8 bytes and marked
+    /// sensitive; `None` sends no `Authorization` at all.
+    authorization: Option<HeaderValue>,
 }
 
 impl Transport {
-    pub(crate) fn new(http: reqwest::Client, base_url: String, api_key: Option<String>) -> Self {
-        Self { http, base_url, api_key }
+    pub(crate) fn new(
+        http: reqwest::Client,
+        base_url: String,
+        authorization: Option<HeaderValue>,
+    ) -> Self {
+        Self { http, base_url, authorization }
     }
 
     /// What every path is appended to, with no trailing `/`.
@@ -55,8 +61,8 @@ impl Transport {
     ) -> Result<T, Error> {
         let url = format!("{}{}", self.base_url, path);
         let mut request = self.http.post(url).json(body).timeout(timeout);
-        if let Some(key) = self.api_key.as_deref().filter(|k| !k.is_empty()) {
-            request = request.header(AUTHORIZATION, format!("Bearer {key}"));
+        if let Some(value) = &self.authorization {
+            request = request.header(AUTHORIZATION, value.clone());
         }
         decode(request.send().await?).await
     }
@@ -203,11 +209,8 @@ impl Transport {
         // Bearer only. The API also accepts X-Api-Key and ?apikey=, and the
         // generated client sends BOTH of those whenever a key is configured; a
         // key belongs in one header, not in a query string a proxy will log.
-        // An empty key is treated as no key: it is what an unset environment
-        // variable or CI secret interpolates to, and `Bearer ` with nothing
-        // behind it is never what anyone meant.
-        if let Some(key) = self.api_key.as_deref().filter(|k| !k.is_empty()) {
-            request = request.header(AUTHORIZATION, format!("Bearer {key}"));
+        if let Some(value) = &self.authorization {
+            request = request.header(AUTHORIZATION, value.clone());
         }
         Ok(request.send().await?)
     }
