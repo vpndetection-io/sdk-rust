@@ -490,6 +490,43 @@ async fn corpus_failed_lookups_are_told_once_a_minute() {
     assert!(errors.lock().unwrap().is_empty());
 }
 
+/// With no key, or a blank one, and no client of the caller's, the middleware
+/// says so once when it is built, and still works. A caller's client is theirs
+/// to judge.
+#[tokio::test]
+async fn corpus_a_middleware_built_with_no_key_warns_once() {
+    let case = corpus::load().middleware.no_key;
+    let stub = Stub::start([answer(PUBLIC_IP, json!({ "is_vpn": true }))]).await;
+    for key in &case.keys {
+        let (seen, warn) = warnings();
+        let mut options = Options::new().base_url(&stub.base_url).on_warn(warn);
+        if let Some(key) = key {
+            options = options.api_key(key.clone());
+        }
+        let core = Core::new(options).expect("core");
+        for _ in 0..2 {
+            let found = Req::from(PUBLIC_IP).evaluate(&core).await.expect("evaluate");
+            assert!(found.result.is_some(), "{key:?}: {}", case.why);
+        }
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), case.warnings, "{key:?}: {seen:?}");
+        for named in [case.names.as_str(), "Options::api_key", "https://app.vpndetection.io"] {
+            assert!(seen[0].contains(named), "{key:?}: {}", seen[0]);
+        }
+        assert!(seen[0].contains("block condition may never match"), "{}", seen[0]);
+        assert!(!seen[0].chars().any(|c| c.is_ascii_digit()), "no figure: {}", seen[0]);
+    }
+
+    for options in [
+        Options::new().client(stub.client().build().expect("build")),
+        Options::new().base_url(&stub.base_url).api_key("key"),
+    ] {
+        let (seen, warn) = warnings();
+        Core::new(options.on_warn(warn)).expect("core");
+        assert!(seen.lock().unwrap().is_empty(), "{:?}", seen.lock());
+    }
+}
+
 #[tokio::test]
 async fn enriches_without_blocking_when_no_condition_is_configured() {
     let stub = Stub::start([answer(PUBLIC_IP, json!({ "is_vpn": true }))]).await;

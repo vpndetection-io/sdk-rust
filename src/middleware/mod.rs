@@ -54,6 +54,10 @@ const AGENTS_ADDRESSES: u64 = 10_000;
 /// trusts can change on every request.
 const NOT_PUBLIC: &str = "not a public address";
 
+/// What a middleware built with no key, and no client of the caller's, says.
+const NO_KEY: &str = "no API key: set Options::api_key to a key from https://app.vpndetection.io. \
+    Without one a block condition may never match.";
+
 /// How often each kind of failed lookup is logged, at most, per middleware.
 const LOG_EVERY: Duration = Duration::from_secs(60);
 
@@ -292,11 +296,14 @@ type Clock = Arc<Mutex<Option<Instant>>>;
 
 impl Core {
     /// Refuses a condition that constrains nothing, holds a NaN or writes a
-    /// bound as a nested [`Condition`], and builds a client when none was passed.
+    /// bound as a nested [`Condition`], and builds a client when none was
+    /// passed, warning once where that one has no API key.
     pub fn new(options: Options) -> Result<Self, Error> {
         if let Some(condition) = &options.block_condition {
             condition::validate(condition).map_err(|e| Error::Config(e.into_message()))?;
         }
+        let keyless = options.client.is_none()
+            && options.api_key.as_deref().is_none_or(|key| key.trim().is_empty());
         let client = match options.client {
             Some(client) => client,
             None => {
@@ -314,7 +321,7 @@ impl Core {
                 builder.build()?
             }
         };
-        Ok(Self {
+        let core = Self {
             client,
             selector: options.ip_selector.unwrap_or_else(selectors::framework_ip),
             condition: options.block_condition,
@@ -327,7 +334,11 @@ impl Core {
             quota_logged: Clock::default(),
             key_logged: Clock::default(),
             failure_logged: Clock::default(),
-        })
+        };
+        if keyless {
+            core.warn(NO_KEY);
+        }
+        Ok(core)
     }
 
     /// Whether a condition was configured at all.
