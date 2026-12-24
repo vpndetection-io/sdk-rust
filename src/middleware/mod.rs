@@ -279,7 +279,7 @@ impl Core {
     /// bound as a nested [`Condition`], and builds a client when none was passed.
     pub fn new(options: Options) -> Result<Self, Error> {
         if let Some(condition) = &options.block_condition {
-            condition::validate(condition).map_err(|e| Error::Config(e.to_string()))?;
+            condition::validate(condition).map_err(|e| Error::Config(e.into_message()))?;
         }
         let client = match options.client {
             Some(client) => client,

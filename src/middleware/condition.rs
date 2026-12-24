@@ -196,6 +196,11 @@ impl ConditionError {
     pub(crate) fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
+
+    /// The message with no prefix, for an error that adds its own.
+    pub(crate) fn into_message(self) -> String {
+        self.0
+    }
 }
 
 impl fmt::Display for ConditionError {

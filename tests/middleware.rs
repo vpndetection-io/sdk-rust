@@ -146,6 +146,18 @@ fn corpus_refuses_a_condition_that_constrains_nothing() {
     }
 }
 
+/// The refusal names the crate once: `Core::new` wrapped a message that already
+/// did, so through 7.1.4 it read `vpndetection: vpndetection: block condition`.
+#[test]
+fn a_refused_condition_names_the_crate_once() {
+    let Err(error) = Core::new(Options::new().block_condition(vec![Condition::new()])) else {
+        panic!("an empty condition built");
+    };
+    let shown = error.to_string();
+    assert!(shown.starts_with("vpndetection: block condition"), "{shown}");
+    assert_eq!(shown.matches("vpndetection:").count(), 1, "{shown}");
+}
+
 /// A bound or a number that is NaN equals nothing, so a block condition holding one never
 /// fires: it is refused when the middleware is built, wherever the term sits.
 #[test]
