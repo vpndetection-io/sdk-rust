@@ -31,11 +31,12 @@ const SLOW_DOWN_STEP: i64 = 5;
 /// The OAuth authorization server behind the API: the device flow, the
 /// authorization code flow with PKCE, token refresh and revocation.
 ///
-/// Every call takes a client ID, which is issued on request from
-/// support@vpndetection.io, or for the authorization code flow is the https
-/// URL of a client metadata document the app serves. None of these requests
-/// carries the client's API key, and none needs one, so a client built without
-/// a key works the same.
+/// Every call takes a client ID. Only a client we registered, such as our
+/// command line tool, can use the device flow. Any other app uses the
+/// authorization code flow, and its client ID is the https URL of a client
+/// metadata document it serves, or the ID [`OauthApi::register`] returns. None
+/// of these requests carries the client's API key, and none needs one, so a
+/// client built without a key works the same.
 ///
 /// Reached through [`Client::oauth`].
 #[derive(Debug, Clone, Copy)]

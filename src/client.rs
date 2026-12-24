@@ -781,7 +781,7 @@ impl LookupOptions {
     /// `user_agent`: the agent it names, and whether this address bears that out
     /// (`verified` for a real Googlebot, `spoofed` for one posing as it). A free
     /// key's answer carries none. An empty agent is none; a long one is sent
-    /// whole, and the API reads its first 1024 characters.
+    /// whole, and the API reads its first 1024 bytes.
     /// [`Client::my_entitlement_with`] refuses one as a bad request.
     pub fn user_agent(mut self, agent: impl Into<String>) -> Self {
         self.user_agent = Some(agent.into());

@@ -46,9 +46,9 @@ pub struct EntitlementPlan {
     /// `key`: a plan's name can change, and its key never does.
     pub name: String,
     /// The field tier, which decides how much of a lookup answer comes back:
-    /// `free`, `starter`, `scale` or `max`. What each tier includes is
-    /// documented on the lookup endpoint rather than repeated here. A value
-    /// the API adds later comes back as served.
+    /// `free`, `starter`, `scale` or `max`. What each tier answers is listed at
+    /// <https://docs.vpndetection.io/api#what-each-plan-answers>. The text is
+    /// kept as served, whatever it says.
     pub tier: String,
 }
 
@@ -60,11 +60,12 @@ pub struct EntitlementUsage {
     pub requests: i64,
     /// What the plan includes. Zero on a plan that includes none.
     pub quota: i64,
-    /// Where answers stop: past it, a key is refused with a 429 without
-    /// `Retry-After`, until the quota resets or the cap is raised. On the free
-    /// plan it is the quota. `None` means NEVER, which is the normal state of a
-    /// paid plan with no overage cap and is not the same as zero. Above the quota
-    /// and below this, requests are served and billed as overage.
+    /// Where lookups stop: from this count on each is a 429 without
+    /// `Retry-After`, until the quota resets. It is the quota itself, or with
+    /// overage on, the quota and as much more as the overage cap pays for.
+    /// `None` means nothing stops them, since overage is on without a cap, and
+    /// is not the same as zero. Above the quota and below this, lookups are
+    /// served and billed as overage.
     #[serde(deserialize_with = "Option::deserialize")]
     pub hard_limit: Option<i64>,
     /// When the current quota's window began.

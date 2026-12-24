@@ -149,11 +149,17 @@ value_from_number!(i8, i16, i32, u8, u16, u32, f32, f64);
 /// use vpndetection::middleware::{Bound, Condition};
 ///
 /// Condition::from([("is_vpn", true)]);
+/// Condition::from([("is_tor", true)]);
 /// Condition::new()
 ///     .with("is_vpn", true)
 ///     .with("vpn", Condition::from([("provider", "nordvpn")]));
-/// Condition::from([("resproxy", Condition::from([("hits", Bound::gte(5.0))]))]);
+/// Condition::from([("dcproxy", Condition::from([("hits", Bound::gte(5.0))]))]);
 /// ```
+///
+/// A rule on residential proxies or hosting also refuses people on iCloud
+/// Private Relay, Apple's service for iPhone and Mac users, whose addresses are
+/// often seen as both. To act on either, decide in your own handler and check
+/// `is_relay` first.
 ///
 /// A member set to `false` or [`Value::Null`] is ignored entirely - a condition
 /// states the positive signals you act on, so there is no way to write "block

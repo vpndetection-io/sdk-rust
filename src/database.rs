@@ -10,8 +10,9 @@ use crate::models::{
     DownloadList,
 };
 
-/// The licensed dataset downloads. Access is granted by contract rather than
-/// self-serve, and needs a key carrying the `db.download` scope.
+/// The database downloads, for a key carrying the `db.download` scope. Every
+/// organization can download Tor IP, Relay IP and Relay Provider from the
+/// start, and the others need a license.
 ///
 /// Reached through [`Client::database`].
 #[derive(Debug, Clone, Copy)]
@@ -24,7 +25,8 @@ impl<'a> DatabaseApi<'a> {
         Self { client }
     }
 
-    /// The dataset FAMILIES your organization is licensed to download.
+    /// Every database FAMILY, licensed or not: [`Database::standing`] says which
+    /// of them your organization has a license for.
     ///
     /// A license covers a family while a download names one of its versions, so
     /// the IDs [`DatabaseApi::download`] and [`DatabaseApi::checksums`] take come from
