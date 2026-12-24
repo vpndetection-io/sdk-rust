@@ -24,7 +24,12 @@ pub struct Asn {
     #[serde(rename = "domain")]
     pub domain: String,
     /// What kind of network it is: `isp`, `hosting`, `education`, `government` or `business`. That is one word for the whole network, so an internet provider that also rents out servers reads `isp` for both. A rule about servers should read `is_hosting`. From the `starter` tier.
-    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "type",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub r#type: Option<String>,
     /// The block the address is announced in, the smallest one when several cover it. People who keep coming back under new addresses often stay inside it.
     #[serde(rename = "prefix")]

@@ -2,7 +2,7 @@
 // this file is hand-written; scripts/generate.sh replaces models/ wholesale.
 //
 // They carry the spec's optionality exactly, which is the whole absent-versus
-// -false contract for free: `is_vpn: bool` required, `is_hosting: Option<bool>`
+// -false contract for free: `ip: String` required, `is_vpn: Option<bool>`
 // optional. The idiomatic layer wraps them rather than mapping into parallel
 // structs, so a spec change reaches a consumer without a hand-edited mapper.
 //

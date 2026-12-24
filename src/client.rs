@@ -683,7 +683,11 @@ impl ClientBuilder {
         #[cfg(test)]
         let expiries = Arc::clone(&life.expiries);
         Ok(Client(Arc::new(Inner {
-            transport: Transport::new(http, base_url.trim_end_matches('/').to_owned(), authorization),
+            transport: Transport::new(
+                http,
+                base_url.trim_end_matches('/').to_owned(),
+                authorization,
+            ),
             cache: (!self.cache_off)
                 .then(|| Cache::builder().max_capacity(capacity).expire_after(life).build()),
             flights: Flights::default(),

@@ -14,11 +14,10 @@
 # but no HEADERS, so a 429's Retry-After (the only thing separating a retryable
 # rate limit from a spent quota) cannot be read, and `download_database` is
 # generated as `Result<(), _>`, discarding the 302 whose Location header IS that
-# endpoint's answer. Both are pinned by the conformance corpus. Six GET
-# operations with no request bodies are ~70 lines of reqwest in transport.rs;
-# patching the generated ones on every regeneration would be more code and more
-# fragile. The models are kept because they carry the spec's optionality
-# exactly, which is the absent-versus-false contract for free.
+# endpoint's answer. Every SDK has to read both, so src/transport.rs is written
+# by hand; patching the generated requests on every regeneration would be more
+# code and more fragile. The models are kept because they carry the spec's
+# optionality exactly, which is the absent-versus-false contract for free.
 #
 # The output is COMMITTED. crates.io publishes SOURCE and docs.rs compiles it,
 # and neither runs a pre-build step, so a gitignored client would ship a crate
@@ -37,7 +36,7 @@ PROPS="packageName=vpndetection,supportAsync=true,hideGenerationTimestamp=true"
 # holds, so the two would collide the moment both are re-exported.
 NAME_MAP="Error=ErrorEnvelope"
 
-# The four wrapper schemas are inline in the spec, so the generator names them
+# Three wrapper schemas are inline in the spec, so the generator names them
 # after the operation and status code (DatabaseChecksum200ResponseChecksums), and
 # one of those is public API here. --model-name-mappings does NOT reach an inline
 # schema; only --inline-schema-name-mappings does, keyed by the generator's own
@@ -160,6 +159,17 @@ for model in bot_detail ssh_detail smtp_detail web_detail dns_resolver_detail bi
                 or die "no $m held back as a string here: teach this script its shape\n";
         ' "src/generated/models/$model.rs"
     done
+done
+
+# `is_vpn` and the AS's `type` are options because an answer may leave them out,
+# never because either can be null: a null there is an answer this client cannot
+# read, not an absent member, so each reads through src/held.rs too.
+for held in is_vpn:lookup_response type:asn; do
+    MEMBER="${held%%:*}" perl -0777 -pi -e '
+        my $m = $ENV{MEMBER};
+        s/(#\[serde\(rename = "$m",) (skip_serializing_if = "Option::is_none"\)\]\s+pub (?:r#)?$m: Option<(?:bool|String)>,)/$1 default, deserialize_with = "crate::held::not_null", $2/
+            or die "no optional $m here: teach this script its shape\n";
+    ' "src/generated/models/${held##*:}.rs"
 done
 
 # A closed vocabulary in an ANSWER is the API's to extend, and an exhaustive

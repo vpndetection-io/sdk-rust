@@ -1,4 +1,4 @@
-//! A member the spec requires whose public type a minor keeps optional.
+//! Members whose public type is an `Option` and that are never null.
 //!
 //! `scripts/generate.sh` generates the AS's `country` and `rpki_status` as
 //! `Option<String>`, the type they had while the spec left them optional, and
@@ -12,6 +12,14 @@ use serde::de::Deserializer;
 /// The member as served, never absent or null. serde reads a member with a
 /// `deserialize_with` and no `default` as required, so an absent one fails too.
 pub(crate) fn required<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
+/// A member a plan may leave out, which is never null: absent reads `None`,
+/// through serde's `default`, and a null is an answer this client cannot read.
+pub(crate) fn not_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(deserializer).map(Some)

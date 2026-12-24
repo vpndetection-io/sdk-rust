@@ -21,7 +21,12 @@ pub struct LookupResponse {
     #[serde(rename = "is_bogon", skip_serializing_if = "Option::is_none")]
     pub is_bogon: Option<bool>,
     /// Whether the address belongs to a VPN. A VPN we can't name counts too: the flag is `true` and `vpn.provider` is empty. On every plan.
-    #[serde(rename = "is_vpn", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_vpn",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_vpn: Option<bool>,
     /// Whether the address belongs to a hosting or cloud company. The request comes from a server, then, and not from somebody's home or phone: a scraper, perhaps, but also a search engine, a webhook you asked for, a VPN or a relay. From the `starter` tier.
     #[serde(rename = "is_hosting", skip_serializing_if = "Option::is_none")]

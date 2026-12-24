@@ -1405,7 +1405,8 @@ async fn a_key_holding_characters_past_ascii_is_sent_as_utf8() {
 #[cfg(not(any(feature = "rustls-tls", feature = "native-tls")))]
 #[tokio::test]
 async fn a_build_without_tls_says_so_when_an_https_request_fails() {
-    let client = Client::builder().base_url("https://127.0.0.1:1").retries(0).build().expect("build");
+    let client =
+        Client::builder().base_url("https://127.0.0.1:1").retries(0).build().expect("build");
 
     let err = client.lookup("9.9.9.9").await.expect_err("no https without TLS");
 
@@ -1428,6 +1429,38 @@ async fn a_build_without_tls_says_so_when_an_https_request_fails() {
         .expect_err("no https without TLS");
     assert!(err.to_string().contains("without a TLS feature"), "{err}");
     assert!(!format!("{err} {err:?}").contains("secretsignature"), "{err:?}");
+}
+
+/// `is_vpn` and the AS's `type` may be left out and are never null, so a null
+/// is an answer the call cannot read, a retried `server_error`, and in a batch
+/// that entry's. Through 7.1.4 each read as left out.
+#[tokio::test]
+async fn a_null_is_vpn_or_as_type_is_an_answer_the_client_cannot_read() {
+    let asn = r#"{"asn":9009,"name":"M247","domain":"m247.com","type":null,"prefix":"9.9.9.0/24","country":"RO","rpki_status":"valid"}"#;
+    let cases = [
+        ("9.9.9.9", r#"{"ip":"9.9.9.9","is_vpn":null}"#.to_owned()),
+        ("8.8.4.4", format!(r#"{{"ip":"8.8.4.4","is_vpn":true,"asn":{asn}}}"#)),
+    ];
+    for (ip, body) in &cases {
+        let stub = Stub::start([(format!("/{ip}"), Route::ok(body.clone()))]).await;
+        let client = stub.client().no_cache().retries(1).build().expect("build");
+
+        let err = client.lookup(*ip).await.expect_err(body);
+        assert_eq!(err.kind(), ErrorKind::ServerError, "{body}: {err}");
+        assert!(err.retryable(), "{body}: {err}");
+        assert_eq!(stub.count(), 2, "{body}: retried like any unreadable answer");
+
+        let mut batch = client.lookup_batch([*ip], BatchOptions::new()).await;
+        let err = batch.swap_remove(*ip).expect("answered").expect_err(body);
+        assert_eq!(err.kind(), ErrorKind::ServerError, "batch, {body}: {err}");
+    }
+
+    // Left out, each still reads `None`.
+    let body = r#"{"ip":"9.9.9.9","asn":{"asn":0,"name":"","domain":"","prefix":"","country":"","rpki_status":""}}"#;
+    let stub = Stub::start([("/9.9.9.9".to_owned(), Route::ok(body))]).await;
+    let found = stub.client().build().expect("build").lookup("9.9.9.9").await.expect(body);
+    assert_eq!(found.is_vpn, None);
+    assert_eq!(found.asn.as_ref().and_then(|asn| asn.r#type.as_deref()), None);
 }
 
 /// reqwest failed every call with such a key as a retried `network` error with
