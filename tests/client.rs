@@ -1445,7 +1445,7 @@ async fn a_null_is_vpn_or_as_type_is_an_answer_the_client_cannot_read() {
         let stub = Stub::start([(format!("/{ip}"), Route::ok(body.clone()))]).await;
         let client = stub.client().no_cache().retries(1).build().expect("build");
 
-        let err = client.lookup(*ip).await.expect_err(body);
+        let err = client.lookup(ip).await.expect_err(body);
         assert_eq!(err.kind(), ErrorKind::ServerError, "{body}: {err}");
         assert!(err.retryable(), "{body}: {err}");
         assert_eq!(stub.count(), 2, "{body}: retried like any unreadable answer");
@@ -1461,6 +1461,18 @@ async fn a_null_is_vpn_or_as_type_is_an_answer_the_client_cannot_read() {
     let found = stub.client().build().expect("build").lookup("9.9.9.9").await.expect(body);
     assert_eq!(found.is_vpn, None);
     assert_eq!(found.asn.as_ref().and_then(|asn| asn.r#type.as_deref()), None);
+}
+
+/// A builder or a client printed into a log shows no key: through 7.1.4 both
+/// printed it whole.
+#[test]
+fn a_printed_builder_or_client_never_shows_the_key() {
+    let builder = Client::builder().api_key("secret-key-never-printed");
+    let printed = format!("{builder:?} {builder:#?}");
+    let client = builder.build().expect("build");
+    let printed = format!("{printed} {client:?} {client:#?} {:?}", client.database());
+    assert!(!printed.contains("secret-key-never-printed"), "{printed}");
+    assert!(printed.contains("redacted"), "{printed}");
 }
 
 /// reqwest failed every call with such a key as a retried `network` error with

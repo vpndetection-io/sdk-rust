@@ -523,7 +523,7 @@ impl Client {
 /// Builds a [`Client`]. With nothing set it queries production. Create a free
 /// API key in the console at <https://app.vpndetection.io> and pass it to
 /// [`ClientBuilder::api_key`].
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct ClientBuilder {
     api_key: Option<String>,
     base_url: Option<String>,
@@ -534,6 +534,23 @@ pub struct ClientBuilder {
     retries: Option<u32>,
     timeout: Option<Duration>,
     http_client: Option<reqwest::Client>,
+}
+
+// By hand, so a setup printed into a log never shows the key.
+impl std::fmt::Debug for ClientBuilder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientBuilder")
+            .field("api_key", &self.api_key.as_ref().map(|_| "[redacted]"))
+            .field("base_url", &self.base_url)
+            .field("cache_capacity", &self.cache_capacity)
+            .field("cache_ttl", &self.cache_ttl)
+            .field("cache_off", &self.cache_off)
+            .field("concurrency", &self.concurrency)
+            .field("retries", &self.retries)
+            .field("timeout", &self.timeout)
+            .field("http_client", &self.http_client)
+            .finish()
+    }
 }
 
 impl ClientBuilder {
