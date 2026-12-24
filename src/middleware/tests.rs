@@ -118,9 +118,10 @@ fn each_kind_of_failed_lookup_has_a_minute_of_its_own() {
         let lines = Arc::clone(&lines);
         Arc::new(move |message: &str| lines.lock().unwrap().push(format!("{tag} {message}")))
     };
-    let core =
-        Core::new(Options::new().api_key("key").on_error(sink("E")).on_warn(sink("W"))).expect("core");
-    let failed = |kind| Error::Api { kind, message: "said".to_owned(), status: 0, retry_after: None };
+    let core = Core::new(Options::new().api_key("key").on_error(sink("E")).on_warn(sink("W")))
+        .expect("core");
+    let failed =
+        |kind| Error::Api { kind, message: "said".to_owned(), status: 0, retry_after: None };
     let start = Instant::now();
 
     for offset in [0, 30, 59, 60] {

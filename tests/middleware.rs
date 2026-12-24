@@ -479,8 +479,8 @@ async fn corpus_failed_lookups_are_told_once_a_minute() {
         .retries(0)
         .build()
         .expect("build");
-    let core = Core::new(Options::new().client(client).on_error(on_error).on_warn(on_warn))
-        .expect("core");
+    let core =
+        Core::new(Options::new().client(client).on_error(on_error).on_warn(on_warn)).expect("core");
     for _ in 0..2 {
         Req::from(PUBLIC_IP).evaluate(&core).await.expect("evaluate");
     }
