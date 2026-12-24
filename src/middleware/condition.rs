@@ -283,75 +283,43 @@ pub(crate) fn matches(conditions: &[Condition], answer: &Json) -> bool {
 }
 
 /// The members a condition names that this answer did not carry: a top-level
-/// member, or `asn.type`, the one paid member inside an object every plan gets,
-/// by its path.
+/// member, or a paid one inside an object every plan gets or a detail object, by
+/// its path (`location.city`, `vpn.confidence`).
 ///
 /// A field your plan does not include is absent rather than false, so a
 /// condition naming one can never match and the block would silently never
 /// fire. An empty object is a real answer, meaning the flag above it is false,
 /// so nothing inside one is reported: `vpn` present but `{}` is not a plan gap.
-/// Below the top level only `asn.type` is gated: the detail objects hold
-/// members the answer may leave out whatever the plan (`vpn.confidence`,
-/// `vpn.method`), so a term on one the answer lacks matches nothing and is no
-/// plan gap. A term that is an object laid over a served number, string or flag
-/// is reported by its path too, which is how a misspelled bound operator in a
-/// JSON policy (`resproxy.hits.gtee`) surfaces.
+/// A populated object carries every member the plan includes, so a member
+/// missing there is one. A number, a string or a flag holds no members, so a
+/// nested condition over one can never match, and each of its terms is reported
+/// by its path too.
 pub(crate) fn missing_members(conditions: &[Condition], answer: &Json) -> Vec<String> {
     let mut missing: Vec<String> = Vec::new();
     for one in conditions {
-        collect_missing(one, answer, &mut missing);
+        collect_missing(one, answer, "", &mut missing);
     }
     missing
 }
 
-fn collect_missing(condition: &Condition, served: &Json, missing: &mut Vec<String>) {
+fn collect_missing(condition: &Condition, served: &Json, prefix: &str, missing: &mut Vec<String>) {
     for (member, want) in &condition.0 {
         if constraints(want) == 0 {
             continue;
         }
-        let Some(got) = served.get(member) else {
-            if !missing.contains(member) {
-                missing.push(member.clone());
+        let path = format!("{prefix}{member}");
+        let Some(got) = served.get(member).filter(|got| !got.is_null()) else {
+            if !missing.contains(&path) {
+                missing.push(path);
             }
             continue;
         };
         let Value::Nested(nested) = want else { continue };
-        if member == "asn" {
-            let populated = got.as_object().is_some_and(|object| !object.is_empty());
-            let named = nested.0.get("type").is_some_and(|term| constraints(term) > 0);
-            let path = "asn.type".to_owned();
-            if populated && named && got.get("type").is_none() && !missing.contains(&path) {
-                missing.push(path);
-            }
+        // A served list is never missing, and an object served empty is a real answer.
+        if got.is_array() || got.as_object().is_some_and(serde_json::Map::is_empty) {
+            continue;
         }
-        scalar_terms(nested, got, member, missing);
-    }
-}
-
-/// Reports a nested term laid over a served scalar by its path. It can never
-/// match: a misspelled bound operator reads as a nested condition
-/// (`{"hits": {"gtee": 5}}` on a number), and so does an object written where
-/// the answer holds a flag. A served list matches by element and a served null
-/// holds nothing to report, and a member a served object leaves out is silent
-/// (see [`missing_members`]).
-fn scalar_terms(nested: &Condition, served: &Json, path: &str, missing: &mut Vec<String>) {
-    match served {
-        Json::Object(_) => {
-            for (member, term) in &nested.0 {
-                if let (Value::Nested(inner), Some(got)) = (term, served.get(member)) {
-                    scalar_terms(inner, got, &format!("{path}.{member}"), missing);
-                }
-            }
-        }
-        Json::Array(_) | Json::Null => {}
-        _ => {
-            for (member, term) in &nested.0 {
-                let inner = format!("{path}.{member}");
-                if constraints(term) > 0 && !missing.contains(&inner) {
-                    missing.push(inner);
-                }
-            }
-        }
+        collect_missing(nested, got, &format!("{path}."), missing);
     }
 }
 

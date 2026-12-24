@@ -182,53 +182,61 @@ fn a_block_condition_holding_a_nan_is_refused_when_it_is_built() {
     assert!(built.is_ok(), "{:?}", built.err());
 }
 
-/// vpndetection's detail objects hold members the wire may leave out (`vpn.confidence`,
-/// `vpn.method`), so below the top level only `asn.type`, a paid plan's, is a plan gap: a term
-/// on an optional member a served object lacks is neither reported nor matched, under every
-/// `OnMissingField`, while a populated `asn` without its `type` is still named by its path.
+/// A populated object carries every member the plan includes, so a paid one it
+/// lacks is a plan gap, named by its path under every `OnMissingField` that
+/// reports. `vpn.confidence` comes with the top plan alone: through 7.1.4 a
+/// condition on it below that plan blocked nobody and said nothing.
 #[tokio::test]
-async fn an_optional_detail_member_the_answer_leaves_out_is_no_plan_gap() {
+async fn a_member_a_detail_object_leaves_out_is_a_plan_gap_named_by_its_path() {
     let stub = Stub::start([
         answer(
             PUBLIC_IP,
             json!({ "is_vpn": true, "vpn": { "provider": "nordvpn", "last_seen": "2026-09-01" } }),
         ),
-        answer(
-            "66.249.66.1",
-            json!({ "is_vpn": true, "asn": { "asn": 9009, "name": "M247 Europe SRL",
-            "domain": "m247global.com", "prefix": "146.70.116.0/24", "country": "RO",
-            "rpki_status": "valid" } }),
-        ),
+        answer("66.249.66.1", json!({ "is_vpn": false, "vpn": {} })),
     ])
     .await;
     let vpn = |member: &str, want: &str| {
         Condition::from([("vpn", Condition::from([(member.to_owned(), want)]))])
     };
     let conditions = [
-        vpn("confidence", "high"),
-        vpn("method", "api"),
-        vpn("confidence", "high").with("is_vpn", true),
+        ("vpn.confidence", vpn("confidence", "high")),
+        ("vpn.method", vpn("method", "api")),
+        ("vpn.confidence", vpn("confidence", "high").with("is_vpn", true)),
     ];
-    for on in [OnMissingField::Fail, OnMissingField::Warn, OnMissingField::Ignore] {
-        for condition in &conditions {
-            let (seen, warn) = warnings();
-            let core = serving(
-                &stub,
-                Options::new()
-                    .block_condition(vec![condition.clone()])
-                    .on_missing_field(on)
-                    .on_warn(warn),
-            )
-            .await;
-            let found = Req::from(PUBLIC_IP).evaluate(&core).await.unwrap_or_else(|e| {
-                panic!("{on:?} {condition:?}: an absent optional member is no plan gap: {e}")
-            });
-            assert!(
-                !found.blocked,
-                "{on:?} {condition:?}: a member the answer lacks matches nothing"
-            );
-            assert!(seen.lock().unwrap().is_empty(), "{on:?} {condition:?}: {:?}", seen.lock());
+    for (path, condition) in &conditions {
+        let core = |on: OnMissingField, warn| {
+            Options::new()
+                .block_condition(vec![condition.clone()])
+                .on_missing_field(on)
+                .on_warn(warn)
+        };
+
+        let (seen, warn) = warnings();
+        let strict = serving(&stub, core(OnMissingField::Fail, warn)).await;
+        let err = Req::from(PUBLIC_IP).evaluate(&strict).await.expect_err(path);
+        assert!(err.to_string().contains(path), "{err}");
+
+        let (seen_warn, warn) = warnings();
+        let lenient = serving(&stub, core(OnMissingField::Warn, warn)).await;
+        for _ in 0..2 {
+            let found = Req::from(PUBLIC_IP).evaluate(&lenient).await.expect("evaluate");
+            assert!(!found.blocked, "{path}: a member the answer lacks matches nothing");
         }
+        let seen_warn = seen_warn.lock().unwrap().clone();
+        assert_eq!(seen_warn.len(), 1, "{path}: warned once: {seen_warn:?}");
+        assert!(seen_warn[0].contains(&format!("names {path},")), "{}", seen_warn[0]);
+
+        let (quiet, warn) = warnings();
+        let ignoring = serving(&stub, core(OnMissingField::Ignore, warn)).await;
+        assert!(!Req::from(PUBLIC_IP).evaluate(&ignoring).await.expect("evaluate").blocked);
+        assert!(quiet.lock().unwrap().is_empty() && seen.lock().unwrap().is_empty());
+
+        // An empty object is a false flag's, so nothing inside it is missing.
+        let (quiet, warn) = warnings();
+        let strict = serving(&stub, core(OnMissingField::Fail, warn)).await;
+        let found = Req::from("66.249.66.1").evaluate(&strict).await.expect("an empty vpn");
+        assert!(!found.blocked && quiet.lock().unwrap().is_empty(), "{path}");
     }
 
     // The same member served does match, so the term still blocks where it can.
@@ -240,20 +248,6 @@ async fn an_optional_detail_member_the_answer_leaves_out_is_no_plan_gap() {
     )
     .await;
     assert!(Req::from(PUBLIC_IP).evaluate(&served).await.expect("evaluate").blocked);
-
-    // `asn.type` absent from a populated `asn` is still the plan's gap, named by its path.
-    let strict = serving(
-        &stub,
-        Options::new()
-            .block_condition(vec![Condition::from([(
-                "asn",
-                Condition::from([("type", "hosting")]),
-            )])])
-            .on_missing_field(OnMissingField::Fail),
-    )
-    .await;
-    let err = Req::from("66.249.66.1").evaluate(&strict).await.expect_err("asn.type is gated");
-    assert!(err.to_string().contains("asn.type"), "{err}");
 }
 
 /// A misspelled bound operator reads as a nested condition, `{"hits": {"gtee": 5}}`, which
