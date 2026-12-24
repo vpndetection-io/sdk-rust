@@ -54,8 +54,8 @@ const AGENTS_ADDRESSES: u64 = 10_000;
 /// trusts can change on every request.
 const NOT_PUBLIC: &str = "not a public address";
 
-/// How often a lookup that raised `quota_exceeded` is logged, at most, per middleware.
-const QUOTA_LOG_EVERY: Duration = Duration::from_secs(60);
+/// How often each kind of failed lookup is logged, at most, per middleware.
+const LOG_EVERY: Duration = Duration::from_secs(60);
 
 /// Whether a `User-Agent` names a crawler, the only kind of agent whose verdict
 /// can be `verified` or `spoofed`. It errs toward a match, which costs a lookup.
@@ -90,6 +90,12 @@ pub type Warn = Arc<dyn Fn(&str) + Send + Sync>;
 /// is evaluated, or refused with [`Options::fail_closed`]. Either is logged as
 /// an error, naming `quota_exceeded`, at most once a minute per middleware
 /// ([`Options::on_error`]), so a site whose key ran out hears of it.
+///
+/// Every other failed lookup is let through or refused the same way, and logged
+/// as the same kind of line: `unauthorized` and `forbidden` as an error,
+/// `network`, `server_error` and `rate_limited` as a warning
+/// ([`Options::on_warn`]), each at most once a minute. A `bad_request` is not
+/// logged, since a visitor can cause one.
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct Options {
@@ -137,11 +143,15 @@ pub struct Options {
 
     pub on_missing_field: OnMissingField,
 
+    /// Where a warning goes: a setup mistake, said once, and a lookup that failed
+    /// as `network`, `server_error` or `rate_limited`, at most once a minute.
+    /// Defaults to `eprintln!`.
     pub on_warn: Option<Warn>,
 
     /// Where an error goes: a lookup that raised `quota_exceeded` (a spent
-    /// quota or a capped answer), at most once a minute per middleware, naming
-    /// `quota_exceeded`. Defaults to `eprintln!`.
+    /// quota or a capped answer), and one whose key was refused (`unauthorized`,
+    /// `forbidden`), each at most once a minute per middleware. Defaults to
+    /// `eprintln!`.
     pub on_error: Option<Warn>,
 }
 
@@ -270,9 +280,15 @@ pub struct Core {
     on_warn: Option<Warn>,
     warned: Arc<Mutex<HashSet<String>>>,
     on_error: Option<Warn>,
-    /// When a `quota_exceeded` was last logged, shared by every clone.
-    quota_logged: Arc<Mutex<Option<Instant>>>,
+    /// When a `quota_exceeded`, a refused key and a passing failure were last
+    /// logged, each on its own clock, shared by every clone.
+    quota_logged: Clock,
+    key_logged: Clock,
+    failure_logged: Clock,
 }
+
+/// When a line of one kind was last logged.
+type Clock = Arc<Mutex<Option<Instant>>>;
 
 impl Core {
     /// Refuses a condition that constrains nothing, holds a NaN or writes a
@@ -308,7 +324,9 @@ impl Core {
             on_warn: options.on_warn,
             warned: Arc::new(Mutex::new(HashSet::new())),
             on_error: options.on_error,
-            quota_logged: Arc::new(Mutex::new(None)),
+            quota_logged: Clock::default(),
+            key_logged: Clock::default(),
+            failure_logged: Clock::default(),
         })
     }
 
@@ -369,9 +387,7 @@ impl Core {
         let served = match self.client.lookup_served(&ip, lookup).await {
             Ok(served) => served,
             Err(error) => {
-                if error.kind() == ErrorKind::QuotaExceeded {
-                    self.log_quota_exceeded(Instant::now(), &error);
-                }
+                self.log_failed_lookup(Instant::now(), &error);
                 return Ok(Lookup {
                     blocked: self.fail_closed,
                     ip: Some(ip),
@@ -453,30 +469,44 @@ impl Core {
         Ok(())
     }
 
+    /// Logs a failed lookup, which otherwise passes in silence: a spent quota or
+    /// a refused key as an error, a failure that passes by itself as a warning,
+    /// each on a clock of its own, at most once a minute. The lines of the last
+    /// two name the kind and hold no text of the answer or of the request. A bad
+    /// request is a visitor's to cause, so it is told nowhere.
+    fn log_failed_lookup(&self, now: Instant, error: &Error) {
+        let kind = error.kind();
+        match kind {
+            ErrorKind::QuotaExceeded => self.log_quota_exceeded(now, error),
+            ErrorKind::Unauthorized | ErrorKind::Forbidden => {
+                if due(&self.key_logged, now) {
+                    self.log_error(&format!(
+                        "a lookup failed as {kind}, so check the API key. While it lasts, {}.",
+                        self.outcome()
+                    ));
+                }
+            }
+            ErrorKind::Network | ErrorKind::ServerError | ErrorKind::RateLimited => {
+                if due(&self.failure_logged, now) {
+                    self.log_warning(&format!(
+                        "a lookup failed as {kind}. While it lasts, {}.",
+                        self.outcome()
+                    ));
+                }
+            }
+            ErrorKind::BadRequest | ErrorKind::Io => {}
+        }
+    }
+
     /// Logs a lookup that raised `quota_exceeded`, a capped answer or a spent
     /// quota's 429, as an error, unless one was logged within the last minute:
     /// every request of an organization past its quota raises it, and one line
     /// a minute is the loud signal a site that fails open gets.
     fn log_quota_exceeded(&self, now: Instant, error: &Error) {
-        let due = match self.quota_logged.lock() {
-            Ok(mut last) => {
-                let due =
-                    last.is_none_or(|at| now.saturating_duration_since(at) >= QUOTA_LOG_EVERY);
-                if due {
-                    *last = Some(now);
-                }
-                due
-            }
-            Err(_) => false,
-        };
-        if !due {
+        if !due(&self.quota_logged, now) {
             return;
         }
-        let outcome = if self.fail_closed {
-            "requests are refused"
-        } else {
-            "requests are let through with no answer attached"
-        };
+        let outcome = self.outcome();
         let message = match error {
             Error::Capped { .. } => {
                 format!(
@@ -489,9 +519,29 @@ impl Core {
                 error.message()
             ),
         };
+        self.log_error(&message);
+    }
+
+    /// What becomes of a request whose lookup failed.
+    fn outcome(&self) -> &'static str {
+        if self.fail_closed {
+            "requests are refused"
+        } else {
+            "requests are let through with no answer attached"
+        }
+    }
+
+    fn log_error(&self, message: &str) {
         match &self.on_error {
-            Some(error) => error(&message),
+            Some(error) => error(message),
             None => eprintln!("[vpndetection] error: {message}"),
+        }
+    }
+
+    fn log_warning(&self, message: &str) {
+        match &self.on_warn {
+            Some(warn) => warn(message),
+            None => eprintln!("[vpndetection] {message}"),
         }
     }
 
@@ -507,14 +557,21 @@ impl Core {
             Ok(mut seen) => seen.insert(key.to_owned()),
             Err(_) => false,
         };
-        if !fresh {
-            return;
-        }
-        match &self.on_warn {
-            Some(warn) => warn(message),
-            None => eprintln!("[vpndetection] {message}"),
+        if fresh {
+            self.log_warning(message);
         }
     }
+}
+
+/// Whether a minute has passed since `clock` last let a line through, which this
+/// call then counts.
+fn due(clock: &Clock, now: Instant) -> bool {
+    let Ok(mut last) = clock.lock() else { return false };
+    let due = last.is_none_or(|at| now.saturating_duration_since(at) >= LOG_EVERY);
+    if due {
+        *last = Some(now);
+    }
+    due
 }
 
 /// What a request's crawler agent comes to.

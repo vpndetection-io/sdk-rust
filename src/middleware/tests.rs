@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{AGENTS_ADDRESSES, AGENTS_TTL, Agents, Core, Options, QUOTA_LOG_EVERY, RequestView};
+use super::{AGENTS_ADDRESSES, AGENTS_TTL, Agents, Core, LOG_EVERY, Options, RequestView};
 use crate::{Error, ErrorKind};
 
 #[test]
@@ -74,7 +74,7 @@ async fn text_that_is_no_public_address_is_not_remembered() {
 /// limit, and again once the minute is past.
 #[test]
 fn a_quota_exceeded_is_logged_once_a_minute() {
-    assert_eq!(QUOTA_LOG_EVERY, Duration::from_secs(60));
+    assert_eq!(LOG_EVERY, Duration::from_secs(60));
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let sink = Arc::clone(&seen);
     let core = Core::new(Options::new().on_error(Arc::new(move |message: &str| {
@@ -106,4 +106,44 @@ fn a_quota_exceeded_is_logged_once_a_minute() {
         seen[1].contains("(HTTP 429): the quota is used"),
         "a spent quota says what the API did: {seen:?}"
     );
+}
+
+/// A refused key, a passing failure and a spent quota are each told once a
+/// minute on a clock of their own, so one never silences another, and a bad
+/// request, which a visitor can cause, is told nowhere.
+#[test]
+fn each_kind_of_failed_lookup_has_a_minute_of_its_own() {
+    let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = |tag: &'static str| {
+        let lines = Arc::clone(&lines);
+        Arc::new(move |message: &str| lines.lock().unwrap().push(format!("{tag} {message}")))
+    };
+    let core =
+        Core::new(Options::new().api_key("key").on_error(sink("E")).on_warn(sink("W"))).expect("core");
+    let failed = |kind| Error::Api { kind, message: "said".to_owned(), status: 0, retry_after: None };
+    let start = Instant::now();
+
+    for offset in [0, 30, 59, 60] {
+        let now = start + Duration::from_secs(offset);
+        for kind in [
+            ErrorKind::Unauthorized,
+            ErrorKind::Forbidden,
+            ErrorKind::Network,
+            ErrorKind::ServerError,
+            ErrorKind::RateLimited,
+            ErrorKind::BadRequest,
+            ErrorKind::QuotaExceeded,
+        ] {
+            core.log_failed_lookup(now, &failed(kind));
+        }
+    }
+
+    let lines = lines.lock().unwrap();
+    let told: Vec<&str> = lines.iter().map(|line| &line[..line.find(". While").unwrap()]).collect();
+    let each = [
+        "E a lookup failed as unauthorized, so check the API key",
+        "W a lookup failed as network",
+        "E a lookup raised quota_exceeded",
+    ];
+    assert_eq!(told, [each, each].concat(), "{lines:?}");
 }

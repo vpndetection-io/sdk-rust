@@ -418,6 +418,78 @@ async fn a_nested_condition_over_a_number_string_or_flag_is_reported_by_its_path
     }
 }
 
+/// A failed lookup lets the request through, so it is told: a refused key as an
+/// error, a passing failure as a warning, once a minute, naming the kind and
+/// holding no text of the answer or of the request. A bad request is told
+/// nowhere. Through 7.1.4 only a spent quota was told.
+#[tokio::test]
+async fn corpus_failed_lookups_are_told_once_a_minute() {
+    let case = corpus::load().middleware.failed_lookups;
+    let condition = from_json(&case.condition).expect("a readable condition");
+    for failed in &case.cases {
+        for (fail_closed, outcome) in
+            [(false, &case.expect.fail_open), (true, &case.expect.fail_closed)]
+        {
+            let mut route = Route::json(failed.status, failed.body.to_string());
+            for (name, value) in &failed.headers {
+                route = route.header(name, value);
+            }
+            let stub = Stub::start([(format!("/{PUBLIC_IP}"), route)]).await;
+            let (errors, on_error) = warnings();
+            let (warned, on_warn) = warnings();
+            let options = Options::new()
+                .block_condition(condition.clone())
+                .fail_closed(fail_closed)
+                .on_error(on_error)
+                .on_warn(on_warn);
+            let core = serving(&stub, options).await;
+
+            for _ in 0..3 {
+                let found = Req::from(PUBLIC_IP).evaluate(&core).await.expect("evaluate");
+                assert_eq!(!found.blocked, outcome.passes, "{}: {}", failed.name, case.why);
+                assert!(found.result.is_none(), "{}", failed.name);
+            }
+
+            let errors = errors.lock().unwrap().clone();
+            let warned = warned.lock().unwrap().clone();
+            let Some(log) = &failed.log else {
+                assert!(errors.is_empty() && warned.is_empty(), "{}: {errors:?}", failed.name);
+                continue;
+            };
+            assert_eq!(log.at_most_per_seconds, 60);
+            let (told, other) =
+                if log.level == "error" { (errors, warned) } else { (warned, errors) };
+            assert_eq!((told.len(), other.len()), (1, 0), "{}: {told:?} {other:?}", failed.name);
+            let line = &told[0];
+            assert!(line.contains(&log.names), "{}: {line}", failed.name);
+            let became = if fail_closed { "refused" } else { "let through" };
+            assert!(line.contains(became), "{}: {line}", failed.name);
+            let said = failed.body.as_object().expect("a body").values();
+            for text in said.filter_map(|v| v.as_str()).chain([PUBLIC_IP]) {
+                assert!(!line.contains(text), "{}: {line}", failed.name);
+            }
+        }
+    }
+
+    // Nothing listening is a network failure, told as a warning too.
+    let (errors, on_error) = warnings();
+    let (warned, on_warn) = warnings();
+    let client = vpndetection::Client::builder()
+        .base_url("http://127.0.0.1:9")
+        .retries(0)
+        .build()
+        .expect("build");
+    let core = Core::new(Options::new().client(client).on_error(on_error).on_warn(on_warn))
+        .expect("core");
+    for _ in 0..2 {
+        Req::from(PUBLIC_IP).evaluate(&core).await.expect("evaluate");
+    }
+    let warned = warned.lock().unwrap();
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(warned[0].contains("network") && !warned[0].contains("127.0.0.1"), "{warned:?}");
+    assert!(errors.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn enriches_without_blocking_when_no_condition_is_configured() {
     let stub = Stub::start([answer(PUBLIC_IP, json!({ "is_vpn": true }))]).await;
