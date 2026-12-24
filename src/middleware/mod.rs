@@ -347,8 +347,8 @@ impl Core {
                 NOT_PUBLIC,
                 &format!(
                     "resolved the client address as {}, which is not a public address. If this \
-                     application runs behind a proxy or load balancer, configure its \
-                     trusted-proxy setting or pass an ip_selector that reads your edge's header.",
+                     application runs behind a proxy or load balancer, pass an ip_selector that \
+                     reads the address your edge writes: header(...) or xff(...).",
                     without_zone(&ip)
                 ),
             );
