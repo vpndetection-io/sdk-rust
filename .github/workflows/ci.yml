@@ -10,9 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        # The MSRV the manifest declares, then current stable. Cargo's
-        # MSRV-aware resolver picks different dependency versions for each, so
-        # the floor entry proves the floor rather than just the code.
+        # The MSRV the manifest declares, then current stable. Cargo
+        # resolves for rust-version, 1.85, on both, so the floor entry proves
+        # that the code and its dependencies build there.
         rust: ['1.85', 'stable']
     steps:
       - uses: actions/checkout@v7
@@ -39,8 +39,7 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
-  # rustls is the default, so this is the only TLS backend a plain `cargo test`
-  # never exercises.
+  # A plain `cargo test` never builds the `native-tls` feature alone.
   native-tls:
     runs-on: ubuntu-latest
     steps:

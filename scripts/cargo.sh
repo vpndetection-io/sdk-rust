@@ -23,7 +23,11 @@ CARGO_VOLUME="${CARGO_VOLUME:-vpndetection-rust-cargo}"
 CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
 CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}"
 
-# The key reaches docker by NAME: a value on its command line is visible to ps.
+# The forwarded variables use docker's BARE -e form, which passes a variable
+# through only when it is actually set: cargo refuses an EMPTY
+# CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS outright, and an empty API key would
+# be sent as a key rather than as none. It also keeps the key off the command
+# line, where ps shows it.
 exec docker run --rm -i \
     -v "$PWD:/work" \
     -v "${CARGO_VOLUME}:/cargo" \
@@ -32,6 +36,8 @@ exec docker run --rm -i \
     -e CARGO_TERM_COLOR=never \
     -e CARGO_INCREMENTAL="$CARGO_INCREMENTAL" \
     -e CARGO_PROFILE_DEV_DEBUG="$CARGO_PROFILE_DEV_DEBUG" \
+    -e RUSTDOCFLAGS \
+    -e CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS \
     -e VPNDETECTION_LIVE \
     -e VPNDETECTION_API_KEY \
     -w /work \

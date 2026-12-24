@@ -44,6 +44,13 @@ RANGE_HIGH='8.0.0'
 
 function main() {
     local published
+    # A native cargo would build into integration/target/, inside the tree, so
+    # each run gets a temporary directory of its own unless the caller names one.
+    if [ -z "${CARGO_TARGET_DIR:-}" ] ; then
+        CARGO_TARGET_DIR="$(mktemp -d)"
+        export CARGO_TARGET_DIR
+        trap 'rm -rf "$CARGO_TARGET_DIR"' EXIT
+    fi
     # Local source is ruled out FIRST, so a path dependency is named as one
     # rather than reported as a requirement that does not match.
     assertNoLocalSource
