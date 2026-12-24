@@ -2,6 +2,27 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.2.0 - 2026-12-24
+
+### Features
+
+- Middleware: log a failed lookup, so a wrong or revoked key is no longer silent ([`153f8f6`](https://github.com/vpndetection-io/sdk-rust/commit/153f8f6dd2762e17c581da0d85b2676ad83146fa))
+- Middleware: warn once when built with no API key ([`0352655`](https://github.com/vpndetection-io/sdk-rust/commit/03526552fed578125e72404cf793d6475489ec69))
+
+### Fixes
+
+- Keep a download link out of a network error's text ([`a03a0d4`](https://github.com/vpndetection-io/sdk-rust/commit/a03a0d42ea95a2f844f0b1fc4dba2379b5486bb6))
+- Keep the API key out of a printed client builder ([`aeb5472`](https://github.com/vpndetection-io/sdk-rust/commit/aeb54725ae82dd59b16a3794d648cdf4a7b86ed8))
+- Middleware: report a paid member missing inside vpn, location and the other objects ([`3d29cdc`](https://github.com/vpndetection-io/sdk-rust/commit/3d29cdc33fa02119662a026b1f264be77aac3968))
+- Middleware: refuse a bound written as a nested condition ([`26c930d`](https://github.com/vpndetection-io/sdk-rust/commit/26c930dcc4485283f2dbf9d49bf33c431ba02bc3))
+- Refuse a null is_vpn or AS type as an answer the client cannot read ([`00d5cb5`](https://github.com/vpndetection-io/sdk-rust/commit/00d5cb56f287f0d4c9535b8ff1831f70532ba2ee))
+- Send an API key holding characters past ASCII as UTF-8 ([`c057f2a`](https://github.com/vpndetection-io/sdk-rust/commit/c057f2a9b4d1f8b876fa956080cbe17fdf4dd338))
+- Say that a build without TLS cannot make an https request ([`ffb68f3`](https://github.com/vpndetection-io/sdk-rust/commit/ffb68f384a28ff2e8e563598c33f364b55d7dbce))
+- Middleware: name the crate once when a block condition is refused ([`f180e19`](https://github.com/vpndetection-io/sdk-rust/commit/f180e199996381e7d1c03f315ff8afd06fd513e8))
+- Middleware: the warning of a non-public client address points at ip_selector alone ([`0887f56`](https://github.com/vpndetection-io/sdk-rust/commit/0887f5656ba8fd6e5881cbbd548eef556b2ef47b))
+- Middleware: allow_bots sends the User-Agent of 8 more named crawlers ([`34c6b13`](https://github.com/vpndetection-io/sdk-rust/commit/34c6b13cd983799b65e2b47ffacd794eaed3ee78))
+- Spec 2026.12.23: the API's descriptions reworded ([`ca7f517`](https://github.com/vpndetection-io/sdk-rust/commit/ca7f517126cf370710a197d5ff46cfd8a2306f98))
+
 ## 7.1.4 - 2026-12-23
 
 ### Fixes
