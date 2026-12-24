@@ -214,6 +214,74 @@ pub struct Middleware {
     pub quota_spent: QuotaSpentCase,
     #[serde(rename = "bogonWarning")]
     pub bogon_warning: BogonWarningCase,
+    #[serde(rename = "failedLookups")]
+    pub failed_lookups: FailedLookups,
+    #[serde(rename = "noKey")]
+    pub no_key: NoKeyCase,
+    #[serde(rename = "longAgent")]
+    pub long_agent: LongAgentCase,
+}
+
+/// Lookups that fail, and what each one is logged as.
+#[derive(Deserialize)]
+pub struct FailedLookups {
+    pub why: String,
+    pub condition: Value,
+    pub cases: Vec<FailedCase>,
+    pub expect: FailedExpect,
+}
+
+#[derive(Deserialize)]
+pub struct FailedCase {
+    pub name: String,
+    pub status: u16,
+    pub headers: HashMap<String, String>,
+    pub body: Value,
+    /// `None` for a failure told nowhere.
+    pub log: Option<CappedLog>,
+}
+
+#[derive(Deserialize)]
+pub struct FailedExpect {
+    #[serde(rename = "failOpen")]
+    pub fail_open: CappedOutcome,
+    #[serde(rename = "failClosed")]
+    pub fail_closed: CappedOutcome,
+}
+
+/// A middleware built with no key, or a blank one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NoKeyCase {
+    pub why: String,
+    pub keys: Vec<Option<String>>,
+    pub warnings: usize,
+    pub names: String,
+}
+
+/// Agents too long to be sent whole.
+#[derive(Deserialize)]
+pub struct LongAgentCase {
+    pub why: String,
+    pub ip: String,
+    pub condition: Value,
+    pub agents: Vec<LongAgent>,
+    pub expect: LongAgentExpect,
+}
+
+#[derive(Deserialize)]
+pub struct LongAgent {
+    pub prefix: String,
+    pub repeat: String,
+    pub times: usize,
+    #[serde(rename = "sentBytes")]
+    pub sent_bytes: usize,
+}
+
+#[derive(Deserialize)]
+pub struct LongAgentExpect {
+    pub blocked: bool,
+    pub requests: usize,
 }
 
 /// Client addresses that are not public, all served to one middleware, and how
@@ -224,6 +292,15 @@ pub struct BogonWarningCase {
     pub why: String,
     pub ips: Vec<String>,
     pub warnings: usize,
+    pub zoned: ZonedCase,
+}
+
+/// An address whose zone is text of the visitor's.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ZonedCase {
+    pub ip: String,
+    pub names: String,
 }
 
 /// A spent quota, as the API serves it and the middleware answers it: a 429

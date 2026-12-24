@@ -166,6 +166,32 @@ async fn a_long_agent_is_cut_to_what_the_api_reads() {
 }
 
 #[tokio::test]
+async fn corpus_long_agents_stay_refused() {
+    let case = corpus::load().middleware.long_agent;
+    let condition = vpndetection::middleware::from_json(&case.condition).expect("a condition");
+    for long in &case.agents {
+        let agent = format!("{}{}", long.prefix, long.repeat.repeat(long.times));
+        let body = json!({ "ip": case.ip, "is_vpn": true });
+        let stub = Stub::start([(format!("/{}", case.ip), Route::ok(body.to_string()))]).await;
+        let client = stub.client().api_key("key").no_cache().retries(0).build().expect("build");
+        let options = Options::new()
+            .client(client)
+            .allow_bots(true)
+            .block_condition(condition.clone())
+            .on_warn(Arc::new(|_: &str| {}));
+        let core = Core::new(options).expect("core");
+
+        let found = evaluate_from(&core, &case.ip, Some(&agent)).await.expect("evaluated");
+
+        assert_eq!(found.blocked, case.expect.blocked, "{}", case.why);
+        assert_eq!(stub.count(), case.expect.requests, "{}", case.why);
+        let sent = agents_in_order(&stub).remove(0).expect("an agent");
+        assert_eq!(sent.len(), long.sent_bytes, "{}", case.why);
+        assert_eq!(sent.as_bytes(), &agent.as_bytes()[..long.sent_bytes], "{}", case.why);
+    }
+}
+
+#[tokio::test]
 async fn an_absent_or_empty_header_sends_none() {
     for header in [None, Some(""), Some("   ")] {
         let stub = Stub::start([answer(None)]).await;

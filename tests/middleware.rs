@@ -626,9 +626,22 @@ async fn corpus_non_public_client_addresses_warn_once_however_many() {
 
     // A warning of another kind still comes out.
     Req::nowhere().with("X-Client-IP", PUBLIC_IP).evaluate(&core).await.expect("evaluate");
+    {
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), case.warnings + 1, "{seen:?}");
+        assert!(seen[case.warnings].contains("is_hosting"), "{seen:?}");
+    }
+
+    // The zone of an address is any text the visitor wrote, so it is named without it.
+    let (seen, warn) = warnings();
+    let core =
+        serving(&stub, Options::new().ip_selector(header("X-Client-IP")).on_warn(warn)).await;
+    Req::nowhere().with("X-Client-IP", &case.zoned.ip).evaluate(&core).await.expect("evaluate");
+    let zone = case.zoned.ip.split_once('%').expect("a zone").1;
     let seen = seen.lock().unwrap();
-    assert_eq!(seen.len(), case.warnings + 1, "{seen:?}");
-    assert!(seen[case.warnings].contains("is_hosting"), "{seen:?}");
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(seen[0].contains(&case.zoned.names), "{}", seen[0]);
+    assert!(!seen[0].contains(zone), "{}: the zone reached the warning: {:?}", case.why, seen[0]);
 }
 
 // Any text may follow a zone's `%`, and a visitor can write the header it is in.
