@@ -193,6 +193,40 @@ async fn download_bytes_fails_a_length_no_process_can_hold() {
     assert_eq!(storage_requests(&stub), 1);
 }
 
+/// A download link's query is a signature, a credential while it lasts, so a
+/// failed transfer's error never carries it, in its text or in its cause:
+/// through 7.1.4 a refused connection printed the whole link.
+#[tokio::test]
+async fn a_failed_transfer_never_prints_the_download_link() {
+    let stub = Stub::start([]).await;
+    let location = "http://127.0.0.1:1/files/cdn_ip_v1.csv.gz?X-Amz-Signature=secretsignature";
+    stub.route("/api/v1/database/download", Route::json(302, "").header("Location", location));
+    let client = stub.client().api_key(KEY).retries(0).build().expect("build");
+    let scratch = Scratch::new("redacted");
+
+    let to_file = client
+        .database()
+        .download(DATASET, DatabaseFormat::Csvgz, scratch.join("cdn_ip_v1.csv.gz"))
+        .await
+        .expect_err("nothing listens on port 1");
+    let to_memory = client
+        .database()
+        .download_bytes(DATASET, DatabaseFormat::Csvgz)
+        .await
+        .expect_err("nothing listens on port 1");
+
+    for err in [to_file, to_memory] {
+        assert_eq!(err.kind(), ErrorKind::Network, "{err}");
+        let mut shown = format!("{err} {err:?} {}", err.message());
+        let mut cause = std::error::Error::source(&err);
+        while let Some(next) = cause {
+            shown.push_str(&format!(" {next} {next:?}"));
+            cause = next.source();
+        }
+        assert!(!shown.contains("secretsignature"), "the link reached the error: {shown}");
+    }
+}
+
 /// A license refusal is a client error: it carries the API's own `rc`, it is not
 /// retried, and it never reaches object storage at all.
 #[tokio::test]
