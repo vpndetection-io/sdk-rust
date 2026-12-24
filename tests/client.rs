@@ -1399,6 +1399,37 @@ async fn a_key_holding_characters_past_ascii_is_sent_as_utf8() {
     }
 }
 
+/// A crate built with no TLS feature connects to no https URL of its own, so the
+/// failure names the two features, and still keeps a download link's query out.
+/// Run with `cargo test --no-default-features`.
+#[cfg(not(any(feature = "rustls-tls", feature = "native-tls")))]
+#[tokio::test]
+async fn a_build_without_tls_says_so_when_an_https_request_fails() {
+    let client = Client::builder().base_url("https://127.0.0.1:1").retries(0).build().expect("build");
+
+    let err = client.lookup("9.9.9.9").await.expect_err("no https without TLS");
+
+    assert_eq!(err.kind(), ErrorKind::Network, "{err}");
+    for named in ["without a TLS feature", "rustls-tls", "native-tls"] {
+        assert!(err.to_string().contains(named), "{err}");
+        assert!(err.message().contains(named), "{err}");
+    }
+    assert!(!format!("{err} {err:?}").contains("9.9.9.9"), "the path reached the error: {err:?}");
+
+    let stub = Stub::start([]).await;
+    let location = "https://127.0.0.1:1/files/x.csv.gz?X-Amz-Signature=secretsignature";
+    let download = "/api/v1/database/download";
+    stub.route(download, Route::json(302, "").header("Location", location));
+    let client = stub.client().retries(0).build().expect("build");
+    let err = client
+        .database()
+        .download_bytes("cdn_ip_v1", DatabaseFormat::Csvgz)
+        .await
+        .expect_err("no https without TLS");
+    assert!(err.to_string().contains("without a TLS feature"), "{err}");
+    assert!(!format!("{err} {err:?}").contains("secretsignature"), "{err:?}");
+}
+
 /// reqwest failed every call with such a key as a retried `network` error with
 /// nothing sent (5.9.0), and a tab went out on the wire.
 #[test]

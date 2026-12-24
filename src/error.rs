@@ -4,6 +4,9 @@ use serde::Deserialize;
 
 use crate::lookup::Lookup;
 
+/// Whether the crate was built with a TLS backend of its own.
+const TLS: bool = cfg!(any(feature = "rustls-tls", feature = "native-tls"));
+
 /// What a capped answer's error says: no figure, no plan.
 pub(crate) const CAPPED_MESSAGE: &str =
     "the organization's quota is used up; this answer has the basics";
@@ -86,10 +89,24 @@ impl std::error::Error for Error {
 }
 
 impl From<reqwest::Error> for Error {
-    fn from(e: reqwest::Error) -> Self {
+    fn from(mut e: reqwest::Error) -> Self {
         // Without its URL: a download link's query is a signature, a bearer
-        // credential while it lasts, and an error's text ends up in logs.
-        Self::Network(e.without_url())
+        // credential while it lasts, and an error's text ends up in logs. A
+        // build with no TLS keeps the scheme and host of an https connection it
+        // could not make, so that `message` can say why.
+        let no_tls = !TLS && e.is_connect();
+        match e.url_mut() {
+            Some(url) if no_tls && url.scheme() == "https" => {
+                url.set_path("");
+                url.set_query(None);
+                url.set_fragment(None);
+                // An https URL has a host, so neither can fail.
+                let _ = url.set_username("");
+                let _ = url.set_password(None);
+                Self::Network(e)
+            }
+            _ => Self::Network(e.without_url()),
+        }
     }
 }
 
@@ -175,6 +192,11 @@ impl Error {
             // reqwest names a timeout only in its source chain, which a batch
             // entry restating this error does not keep.
             Self::Network(e) if e.is_timeout() => format!("timed out: {e}"),
+            // A URL is kept only for a connection a build without TLS could not make.
+            Self::Network(e) if !TLS && e.url().is_some() => format!(
+                "vpndetection was built without a TLS feature, so an https request may not \
+                 connect: enable `rustls-tls` or `native-tls`: {e}"
+            ),
             Self::Network(e) => e.to_string(),
             Self::Io(e) => e.to_string(),
             Self::Config(m) => m.clone(),

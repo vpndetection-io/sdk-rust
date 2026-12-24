@@ -95,7 +95,7 @@ That is `Some("NordVPN")` on a [plan that names the service](https://vpndetectio
 
 **A slim image has no root certificates.** In `debian:trixie-slim`, `build()` fails with `No CA certificates were loaded from the system`. Install `ca-certificates` in the image. You'll see this one, because the program stops as it starts.
 
-**`default-features = false` takes TLS away.** The program compiles and runs, and every lookup fails as `Network`, so everybody gets in unchecked. Name a backend when you turn the defaults off:
+**`default-features = false` takes TLS away.** The program compiles and runs, and every lookup fails as `Network` with a message that names the two TLS features, so everybody gets in unchecked. Name a backend when you turn the defaults off:
 
 ```toml
 vpndetection = { version = "7", default-features = false, features = ["rustls-tls"] }
