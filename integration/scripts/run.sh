@@ -8,7 +8,7 @@
 #   ./scripts/run.sh
 #
 # Two conditions make a run meaningless rather than failing, and each one skips
-# with a reason instead:
+# with a reason instead. A registry that cannot be asked is neither: it fails.
 #
 #   1. Nothing published satisfies the requirement in Cargo.toml. Before the
 #      first release there is no artifact to test, and unlike an interpreted
@@ -55,6 +55,7 @@ function main() {
     # rather than reported as a requirement that does not match.
     assertNoLocalSource
     assertManifestAgrees
+    fetchIndex
 
     published="$(publishedVersions)"
     if [ -z "$published" ] ; then
@@ -123,10 +124,32 @@ function assertNoLocalSource() {
     done
 }
 
+# Asks the sparse index for the crate's entry, once, into INDEX_BODY. A crate
+# that does not exist answers 404, which means the same thing here as a crate
+# with no version in range. Any other failure to get an answer fails the run:
+# read as "nothing published", a moved or blocked index would skip every run
+# from then on, green.
+function fetchIndex() {
+    local url response status
+    url="${INDEX}/$(indexPath "$CRATE")"
+    if ! response="$(curl -sS -w '\n%{http_code}' "$url")" ; then
+        echo "==> FAILED: could not ask ${url} what is published" >&2
+        exit 1
+    fi
+    status="${response##*$'\n'}"
+    case "$status" in
+        200) INDEX_BODY="${response%$'\n'*}" ;;
+        404) INDEX_BODY="" ;;
+        *)
+            echo "==> FAILED: ${url} answered ${status}" >&2
+            exit 1
+            ;;
+    esac
+}
+
 # Every version the sparse index serves, ascending, yanked ones dropped. This is
 # the index cargo itself resolves from, so the answer is exactly what an install
-# would see. A crate that does not exist answers 404, which means the same thing
-# here as a crate with no version in range.
+# would see.
 function publishedVersions() {
     allPublishedVersions | while read -r vers ; do
         if inRange "$vers" ; then
@@ -151,15 +174,14 @@ function publishedChecksum() {
 
 # The index's line for each version, yanked ones dropped.
 function indexLines() {
-    local body line
-    body="$(curl -fsS "${INDEX}/$(indexPath "$CRATE")" 2>/dev/null || true)"
+    local line
     while read -r line ; do
         case "$(printf '%s' "$line" | tr -d ' ')" in
             '') continue ;;
             *'"yanked":true'*) continue ;;
         esac
         printf '%s\n' "$line"
-    done <<< "$body"
+    done <<< "$INDEX_BODY"
     return 0
 }
 
