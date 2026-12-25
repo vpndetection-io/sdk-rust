@@ -18,14 +18,13 @@ use vpndetection_integration::{
     STAGING, client_for, max_rung, recorder::Fact, recorder::Recorder, skip_unless,
 };
 
-/// The max organization licenses cdn_ip for license_type, and at ~10 KB it is
-/// the only dataset small enough to move in CI.
+/// The max organization licenses cdn_ip for license_type. The suite moves it by
+/// name, and only while it fits under the ceiling.
 const DATASET: &str = "cdn_ip_v1";
 const FORMAT: DatabaseFormat = DatabaseFormat::Csvgz;
 
-/// 8 MiB against a ~10 KB dataset. Three orders of magnitude of headroom, so
-/// tripping it means the suite is pointed somewhere unintended, which is exactly
-/// when a transfer must not go ahead.
+/// Past it the file is not moved: either the suite is pointed somewhere
+/// unintended, or the dataset has outgrown CI.
 const CEILING: i64 = 8 << 20;
 
 /// A real catalogue ID the max organization holds no license for.

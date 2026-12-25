@@ -151,11 +151,10 @@ impl<'a> DatabaseApi<'a> {
 
     /// Downloads one dataset file and hands back its bytes.
     ///
-    /// **This holds the entire file in memory**, and the catalog spans five
-    /// orders of magnitude, from `cdn_ip_v1` at 10 KB to `resproxy_ip_90d_v1` at
-    /// 1.79 GB. Reach for it at the small end, where the bytes go straight into
-    /// a parser, and use [`DatabaseApi::download`] for anything you have not
-    /// measured.
+    /// **This holds the entire file in memory**, and some datasets run to
+    /// gigabytes. Check a file's size with [`DatabaseApi::metadata`], reach for
+    /// this at the small end, where the bytes go straight into a parser, and use
+    /// [`DatabaseApi::download`] for anything you have not measured.
     pub async fn download_bytes(
         &self,
         id: &str,
