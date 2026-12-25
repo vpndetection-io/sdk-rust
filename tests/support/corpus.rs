@@ -33,6 +33,8 @@ pub struct Corpus {
     pub vocabulary: Vocabulary,
     #[serde(rename = "notAddresses")]
     pub not_addresses: NotAddresses,
+    #[serde(rename = "retryAfter")]
+    pub retry_after: RetryAfter,
     pub unreadable: Unreadable,
 }
 
@@ -53,6 +55,23 @@ pub struct Refusal {
     pub requests: usize,
     /// What the error's message starts with.
     pub message: String,
+}
+
+/// A 429 under each `Retry-After` value, `expect` being `wait`, `backoff` or `quota`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetryAfter {
+    pub why: String,
+    pub status: u16,
+    pub body: Value,
+    pub cases: Vec<RetryAfterCase>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetryAfterCase {
+    pub value: String,
+    pub expect: String,
 }
 
 /// 200 bodies that are no answer, and the controls that are.

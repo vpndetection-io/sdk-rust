@@ -321,6 +321,38 @@ async fn a_batch_still_sends_text_that_is_no_address() {
 }
 
 #[tokio::test]
+async fn a_retry_after_that_says_nothing_is_a_spent_quota() {
+    let section = corpus::load().retry_after;
+    let mut checks = tokio::task::JoinSet::new();
+    for case in section.cases {
+        let route = Route::json(section.status, section.body.to_string())
+            .header("Retry-After", &case.value);
+        checks.spawn(async move {
+            let stub = Stub::start([("/8.8.8.8".to_owned(), route)]).await;
+            let client = stub.client().retries(1).build().expect("build");
+            let name = format!("retryAfter/{:?} ({})", case.value, case.expect);
+
+            // Seconds at most, never the time a header names.
+            let err = tokio::time::timeout(Duration::from_secs(10), client.lookup("8.8.8.8"))
+                .await
+                .unwrap_or_else(|_| panic!("{name}: still waiting"))
+                .expect_err(&name);
+
+            let (kind, requests) = match case.expect.as_str() {
+                "wait" | "backoff" => (ErrorKind::RateLimited, 2),
+                "quota" => (ErrorKind::QuotaExceeded, 1),
+                other => panic!("{name}: unknown expectation {other:?}"),
+            };
+            assert_eq!(err.kind(), kind, "{name}: {err}");
+            assert_eq!(stub.count(), requests, "{name}: requests");
+        });
+    }
+    while let Some(check) = checks.join_next().await {
+        check.expect("case");
+    }
+}
+
+#[tokio::test]
 async fn a_200_that_is_no_answer_is_a_retried_server_error() {
     let section = corpus::load().unreadable;
     for control in &section.controls {
