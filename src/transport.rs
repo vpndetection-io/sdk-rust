@@ -92,13 +92,15 @@ impl Transport {
             .headers()
             .get(reqwest::header::LOCATION)
             .and_then(|v| v.to_str().ok())
+            // An empty one names no file, and is refused as a missing one is.
+            .filter(|v| !v.is_empty())
             .map(str::to_owned);
 
         match (status, location) {
             (300..400, Some(location)) => Ok(location),
             (300..400, None) => Err(Error::Api {
                 kind: ErrorKind::ServerError,
-                message: "the redirect carried no Location header".to_owned(),
+                message: "the redirect named no Location".to_owned(),
                 status,
                 retry_after: None,
             }),

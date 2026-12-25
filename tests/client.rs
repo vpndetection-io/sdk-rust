@@ -1293,6 +1293,31 @@ async fn a_format_this_release_cannot_request_is_refused_before_the_network() {
     assert!(!scratch.exists(), "a refused download left a file");
 }
 
+/// An empty `Location` names no file, and through 7.2.0 it was handed back as
+/// the download link.
+#[tokio::test]
+async fn an_empty_location_is_a_retried_server_error() {
+    let route = Route::json(302, "").header("Location", "");
+    let stub = Stub::start([("/api/v1/database/download".to_owned(), route)]).await;
+    let client = stub.client().api_key("key").retries(1).build().expect("build");
+    let database = client.database();
+    let scratch = std::env::temp_dir().join("vpndetection-empty-location.mmdb");
+
+    let format = DatabaseFormat::Mmdb;
+    for (call, answer) in [
+        ("download_url", database.download_url("vpn_ip_v1", &format).await.map(drop)),
+        ("download_bytes", database.download_bytes("vpn_ip_v1", &format).await.map(drop)),
+        ("download", database.download("vpn_ip_v1", &format, &scratch).await.map(drop)),
+    ] {
+        let Err(err) = answer else { panic!("{call}: answered") };
+        assert_eq!(err.kind(), ErrorKind::ServerError, "{call}: {err}");
+        assert!(err.retryable(), "{call}: {err}");
+        assert_eq!(err.status(), Some(302), "{call}: {err}");
+    }
+    assert_eq!(stub.count(), 6, "each call sent twice");
+    assert!(!scratch.exists(), "a refused download left a file");
+}
+
 /// A format read off an answer is handed to a download by reference, now that
 /// the enum carries a value and is no longer `Copy`.
 #[tokio::test]
