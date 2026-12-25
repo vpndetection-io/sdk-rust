@@ -52,7 +52,8 @@ pub enum Error {
     },
 
     /// The client was asked for something it cannot do, before any request was
-    /// sent: an unusable base URL, or a cache sized at zero.
+    /// sent: an unusable base URL, a cache sized at zero, or a lookup of text
+    /// that is no IP address.
     Config(String),
 }
 

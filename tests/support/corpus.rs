@@ -31,6 +31,27 @@ pub struct Corpus {
     pub crawler_agents: CrawlerAgents,
     pub oauth: Oauth,
     pub vocabulary: Vocabulary,
+    #[serde(rename = "notAddresses")]
+    pub not_addresses: NotAddresses,
+}
+
+/// Text `lookup` refuses with nothing sent.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotAddresses {
+    pub why: String,
+    pub expect: Refusal,
+    pub texts: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Refusal {
+    pub kind: String,
+    pub retryable: bool,
+    pub requests: usize,
+    /// What the error's message starts with.
+    pub message: String,
 }
 
 impl Corpus {

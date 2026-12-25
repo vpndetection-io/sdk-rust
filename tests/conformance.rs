@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use support::corpus::{self, Corpus};
 use support::{Route, Stub};
-use vpndetection::{BatchOptions, BotDetail, Error, ErrorKind, Lookup, is_bogon};
+use vpndetection::{BatchOptions, BotDetail, Error, ErrorKind, Lookup, LookupOptions, is_bogon};
 
 /// What a capped answer's error says, exactly: no figure, no plan.
 const CAPPED_MESSAGE: &str = "the organization's quota is used up; this answer has the basics";
@@ -265,6 +265,59 @@ async fn a_429_is_classified_by_retry_after_not_by_its_status() {
             );
         }
     }
+}
+
+/// `lookup("myip")` asked the API about the caller's own address, and any other
+/// words went out as a path of their own.
+#[tokio::test]
+async fn text_that_is_no_address_is_refused_with_nothing_sent() {
+    let case = corpus::load().not_addresses;
+    // What the API would answer for the texts that name other calls of its own.
+    let own = r#"{"ip":"45.83.91.1","is_vpn":true}"#;
+    let routes = ["/myip", "/batch", "/healthz", "/"].map(|path| (path.to_owned(), Route::ok(own)));
+    let stub = Stub::start(routes).await;
+    let client = stub.client().build().expect("build");
+    let uncached = stub.client().no_cache().build().expect("build");
+
+    for text in &case.texts {
+        let options = LookupOptions::new().user_agent("Googlebot/2.1").retries(3);
+        for (call, answer) in [
+            ("lookup", client.lookup(text).await),
+            ("lookup_with", client.lookup_with(text, options).await),
+            ("no cache", uncached.lookup(text).await),
+        ] {
+            let Err(err) = answer else { panic!("{call} {text:?}: answered") };
+            assert_eq!(err.kind().as_str(), case.expect.kind, "{call} {text:?}: {err}");
+            assert_eq!(err.retryable(), case.expect.retryable, "{call} {text:?}: {err}");
+            assert_eq!(err.status(), None, "{call} {text:?}: {err}");
+            // Nothing but the API's words, so none of the text a visitor wrote.
+            assert_eq!(err.message(), case.expect.message, "{call} {text:?}");
+        }
+    }
+    assert_eq!(stub.count(), case.expect.requests, "{:?}", stub.calls());
+}
+
+/// A batch leaves the judging of such an entry to the API, as it did.
+#[tokio::test]
+async fn a_batch_still_sends_text_that_is_no_address() {
+    let case = corpus::load().not_addresses;
+    let stub = Stub::start(Stub::ok_routes(&["8.8.8.8"])).await;
+    let client = stub.client().build().expect("build");
+    let asked: Vec<&str> = case.texts.iter().map(String::as_str).chain(["8.8.8.8"]).collect();
+
+    let got = client.lookup_batch(&asked, BatchOptions::new()).await;
+
+    let sent: Value = serde_json::from_str(&stub.requests()[0].body).expect("a batch body");
+    assert_eq!(sent["ips"], json!(asked));
+    for text in &case.texts {
+        let err = got[text].as_ref().expect_err(text);
+        assert_eq!(err.kind(), ErrorKind::BadRequest, "{text:?}: {err}");
+        assert_eq!(err.status(), Some(400), "{text:?}: the entry's own status");
+        // A lookup of what the batch just asked about is still refused here.
+        assert_eq!(client.lookup(text).await.expect_err(text).status(), None, "{text:?}");
+    }
+    assert!(got["8.8.8.8"].is_ok());
+    assert_eq!(stub.count(), 1);
 }
 
 #[tokio::test]

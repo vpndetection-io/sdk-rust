@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -8,7 +9,7 @@ use indexmap::IndexMap;
 use moka::future::Cache;
 use serde::Deserialize;
 
-use crate::bogon::{bogon_lookup, canonical, is_bogon};
+use crate::bogon::{bogon_lookup, canonical, is_bogon, without_zone};
 use crate::database::DatabaseApi;
 use crate::entitlement::Entitlement;
 use crate::error::{Error, ErrorKind};
@@ -48,6 +49,8 @@ const MAX_RETRY_AFTER: Duration = Duration::from_millis(2_147_483_647);
 /// The most addresses `POST /batch` takes in one call; a larger batch is sent
 /// in chunks of this size.
 const BATCH_MAX: usize = 1000;
+/// The API's own words for text it cannot read as an address.
+const NOT_AN_ADDRESS: &str = "not a valid IP address";
 
 /// A client for the VPNDetection API.
 ///
@@ -102,6 +105,11 @@ impl Client {
     /// (`fe80::1%eth0`, a link-local peer) is answered locally too, naming the
     /// text as passed.
     ///
+    /// Text that is no IPv4 or IPv6 address, such as `myip`, `example.com` or an
+    /// address with a port, is refused with nothing sent, as
+    /// [`ErrorKind::BadRequest`] with no status. [`Client::my_ip`] is the call
+    /// for your own address.
+    ///
     /// A spent quota is a 429 without `Retry-After`, which fails the call as
     /// [`ErrorKind::QuotaExceeded`] and is never retried. An answer with
     /// `cap_reached` true (none is today) fails the call with [`Error::Capped`],
@@ -143,6 +151,12 @@ impl Client {
         let ip: &str = &carried;
         if is_bogon(ip) {
             return Ok(Served::new(bogon_lookup(ip)));
+        }
+        // The address is a path of its own on the API, so a few words are other calls there: `myip`
+        // answers for the caller's own address. The error leaves the text out, since a visitor may
+        // have written it.
+        if without_zone(ip).parse::<IpAddr>().is_err() {
+            return Err(Error::Config(NOT_AN_ADDRESS.to_owned()));
         }
         let agent = opts.agent();
         let Some(cache) = &self.0.cache else {

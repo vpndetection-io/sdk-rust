@@ -755,6 +755,44 @@ async fn fails_open_on_a_lookup_error_and_closed_only_when_asked() {
     assert!(Req::from(PUBLIC_IP).evaluate(&closed).await.expect("evaluate").blocked);
 }
 
+/// A visitor can write any text into a header a selector trusts. `myip` there
+/// was looked up as the server's own address.
+#[tokio::test]
+async fn text_that_is_no_address_fails_open_with_nothing_sent() {
+    let case = corpus::load().not_addresses;
+    let own = Route::ok(r#"{"ip":"45.83.91.1","is_vpn":true}"#);
+    let stub = Stub::start([("/myip".to_owned(), own)]).await;
+    let (seen, warn) = warnings();
+    let options = |fail_closed| {
+        Options::new()
+            .block_condition(vec![Condition::from([("is_vpn", true)])])
+            .ip_selector(header("X-Client-IP"))
+            .allow_bots(true)
+            .fail_closed(fail_closed)
+            .on_warn(Arc::clone(&warn))
+            .on_error(Arc::clone(&warn))
+    };
+
+    for fail_closed in [false, true] {
+        let core = serving(&stub, options(fail_closed)).await;
+        // A selector's answer is trimmed, and nothing at all has its own warning.
+        for text in
+            case.texts.iter().filter(|text| text.trim() == text.as_str() && !text.is_empty())
+        {
+            let request =
+                Req::nowhere().with("X-Client-IP", text).with("User-Agent", "Googlebot/2.1");
+            let found = request.evaluate(&core).await.expect("evaluate");
+            assert_eq!(found.blocked, fail_closed, "{text:?}");
+            assert!(found.result.is_none(), "{text:?}");
+            assert_eq!(found.ip.as_deref(), Some(text.as_str()));
+            let error = found.error.unwrap_or_else(|| panic!("{text:?}: no error"));
+            assert_eq!(error.kind(), vpndetection::ErrorKind::BadRequest, "{text:?}: {error}");
+        }
+    }
+    assert_eq!(stub.count(), 0, "{:?}", stub.calls());
+    assert!(seen.lock().unwrap().is_empty(), "a visitor can cause it: {:?}", seen.lock().unwrap());
+}
+
 /// A request path cannot wait out a stalled lookup. The client the core builds
 /// has to carry the middleware's timeout, not the SDK's 30 second default.
 #[tokio::test]
