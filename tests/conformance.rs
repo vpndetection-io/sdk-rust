@@ -321,6 +321,44 @@ async fn a_batch_still_sends_text_that_is_no_address() {
 }
 
 #[tokio::test]
+async fn a_200_that_is_no_answer_is_a_retried_server_error() {
+    let section = corpus::load().unreadable;
+    for control in &section.controls {
+        let route = Route::json(section.status, control.text.clone());
+        let stub = Stub::start([("/8.8.8.8".to_owned(), route)]).await;
+        let client = stub.client().retries(0).build().expect("build");
+        client.lookup("8.8.8.8").await.unwrap_or_else(|e| panic!("{}: {e}", control.name));
+    }
+
+    let mut checks = tokio::task::JoinSet::new();
+    for case in section.cases {
+        let route = Route::json(section.status, case.text.clone());
+        let (kind, retryable, status) =
+            (section.expect.kind.clone(), section.expect.retryable, section.status);
+        checks.spawn(async move {
+            let stub = Stub::start([("/8.8.8.8".to_owned(), route)]).await;
+            let client = stub.client().retries(1).build().expect("build");
+            let name = format!("unreadable/{}", case.name);
+
+            let Err(err) = client.lookup("8.8.8.8").await else {
+                return Some(format!("{name}: answered, want {kind}"));
+            };
+            assert_eq!(err.kind().as_str(), kind, "{name}: {err}");
+            assert_eq!(err.retryable(), retryable, "{name}: {err}");
+            assert_eq!(err.status(), Some(status), "{name}: {err}");
+            assert_eq!(stub.count(), 2, "{name}: retried once");
+            None
+        });
+    }
+    let mut failed = Vec::new();
+    while let Some(check) = checks.join_next().await {
+        failed.extend(check.expect("case"));
+    }
+    failed.sort();
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+#[tokio::test]
 async fn a_batch_dedupes_short_circuits_bogons_and_keys_by_address() {
     let data = corpus::load();
     let case = data.batch_case("dedup-bogon-and-order-free-keying");

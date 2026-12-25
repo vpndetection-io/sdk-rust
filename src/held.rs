@@ -17,7 +17,7 @@ pub(crate) fn required<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(deserializer).map(Some)
 }
 
-/// A member a plan may leave out, which is never null: absent reads `None`,
+/// A member an answer may leave out, which is never null: absent reads `None`,
 /// through serde's `default`, and a null is an answer this client cannot read.
 pub(crate) fn not_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,

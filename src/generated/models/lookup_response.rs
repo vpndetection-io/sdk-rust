@@ -18,7 +18,12 @@ pub struct LookupResponse {
     #[serde(rename = "ip")]
     pub ip: String,
     /// Whether the address is private or reserved, such as `10.0.0.5` or `127.0.0.1`. In production it means that you looked up your own proxy or load balancer rather than your visitor. Every other flag is then `false`. On every plan.
-    #[serde(rename = "is_bogon", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_bogon",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_bogon: Option<bool>,
     /// Whether the address belongs to a VPN. A VPN we can't name counts too: the flag is `true` and `vpn.provider` is empty. On every plan.
     #[serde(
@@ -29,129 +34,344 @@ pub struct LookupResponse {
     )]
     pub is_vpn: Option<bool>,
     /// Whether the address belongs to a hosting or cloud company. The request comes from a server, then, and not from somebody's home or phone: a scraper, perhaps, but also a search engine, a webhook you asked for, a VPN or a relay. From the `starter` tier.
-    #[serde(rename = "is_hosting", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_hosting",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_hosting: Option<bool>,
     /// Whether the visitor comes through a privacy relay, such as iCloud Private Relay, or through a company gateway, such as Zscaler. iPhone users or a whole office can share such an address, so let them through before you test any other flag. On every plan.
-    #[serde(rename = "is_relay", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_relay",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_relay: Option<bool>,
     /// Whether the address is a Tor node. Every kind of node counts, so now and then it is a volunteer with a node at home, browsing without Tor. On every plan.
-    #[serde(rename = "is_tor", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_tor",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_tor: Option<bool>,
     /// Whether the address is a CDN's, such as Cloudflare's or Fastly's. If your visitors keep showing up with this flag, your code is probably looking up your own CDN in place of them. From the `starter` tier.
-    #[serde(rename = "is_cdn", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_cdn",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_cdn: Option<bool>,
     /// Whether an automated client works from the address: a search engine's crawler, an AI company's, an uptime monitor, an internet scanner or a webhook sender. The flag is about the address, while `user_agent` judges the request itself. From the `starter` tier.
-    #[serde(rename = "is_bot", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_bot",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_bot: Option<bool>,
     /// Whether the address was in a residential proxy network in the last 90 days. It is usually somebody's home connection, lent to strangers, often without its owner knowing, and by now it may be another household's. Ask for more before you refuse. From the `scale` tier.
-    #[serde(rename = "is_resproxy", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_resproxy",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_resproxy: Option<bool>,
     /// Whether a datacenter proxy service sold the address, or ran on it, in the last 90 days. Nobody lives there, which makes this the clearest of the five proxy flags. From the `scale` tier.
-    #[serde(rename = "is_dcproxy", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_dcproxy",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_dcproxy: Option<bool>,
     /// Whether the address was in a mobile proxy network in the last 90 days. Phones share addresses by the thousand, so one phone lent to strangers marks all the others. From the `scale` tier.
-    #[serde(rename = "is_mobproxy", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_mobproxy",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_mobproxy: Option<bool>,
     /// Whether an ISP proxy service sold the address, or ran on it, in the last 90 days: a server in a datacenter, on addresses that an internet provider registers or announces, so that it passes for a home connection. From the `scale` tier.
-    #[serde(rename = "is_ispproxy", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_ispproxy",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_ispproxy: Option<bool>,
     /// Whether a public proxy, one that anybody can use, listened on the address or sent its traffic out from it in the last 90 days. From the `scale` tier.
-    #[serde(rename = "is_pubproxy", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_pubproxy",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_pubproxy: Option<bool>,
     /// Whether the address is announced from many places at once, as those of public DNS servers, CDNs and some company gateways are. It has no one place, so don't act on its `location`. On every plan.
-    #[serde(rename = "is_anycast", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_anycast",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_anycast: Option<bool>,
     /// Whether the address belongs to a phone network, where thousands of people can share one. It is a reason to go easier on the visitor: turn the refusal another flag asks for into a question. From the `scale` tier.
-    #[serde(rename = "is_carrier", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_carrier",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_carrier: Option<bool>,
     /// Whether the address belongs to a satellite internet operator, such as Starlink: a home far from any cable, a ship, a plane. Many people share few addresses there, as on a phone network. From the `scale` tier.
-    #[serde(rename = "is_satellite", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_satellite",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_satellite: Option<bool>,
     /// Whether an SSH server answered at the address in the last 90 days, on port 22. It hints at a machine more than at a person, so weigh it in a review and never refuse on it alone. From the `scale` tier.
-    #[serde(rename = "is_ssh", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_ssh",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_ssh: Option<bool>,
     /// Whether a mail server answered at the address in the last 90 days, on port 587. From the `scale` tier.
-    #[serde(rename = "is_smtp", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_smtp",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_smtp: Option<bool>,
     /// Whether a web server answered at the address in the last 30 days, on port 80 or 443. Plenty of homes and offices have one, in a router or a camera. From the `scale` tier.
-    #[serde(rename = "is_web", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_web",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_web: Option<bool>,
     /// Whether a DNS server answered at the address in the last 90 days. Many of them refuse strangers: `dns_resolver.answer_correct` marks the ones that resolve names for anybody. From the `scale` tier.
-    #[serde(rename = "is_dns_resolver", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_dns_resolver",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_dns_resolver: Option<bool>,
     /// Whether a BitTorrent client was seen at the address in the last 90 days. Where many people share an address, on a VPN or a phone network, it says little about the one in front of you. From the `scale` tier.
-    #[serde(rename = "is_bittorrent", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "is_bittorrent",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub is_bittorrent: Option<bool>,
     /// Which VPN it is, and when it was last seen there. `{}` when `is_vpn` is `false`. From the `starter` tier.
-    #[serde(rename = "vpn", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "vpn",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub vpn: Option<Box<models::VpnDetail>>,
     /// Whose server it is. `{}` when `is_hosting` is `false`. From the `scale` tier.
-    #[serde(rename = "hosting", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "hosting",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub hosting: Option<Box<models::ClassDetail>>,
     /// Which relay or gateway it is. `{}` when `is_relay` is `false`. Behind a company gateway, `location` is the gateway's own, which can be in another country. On every plan.
-    #[serde(rename = "relay", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "relay",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub relay: Option<Box<models::ClassDetail>>,
     /// When the node was last seen. `{}` when `is_tor` is `false`. Nobody sells a Tor node, so its `provider` and `provider_name` are always empty. On every plan.
-    #[serde(rename = "tor", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "tor",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub tor: Option<Box<models::ClassDetail>>,
     /// Whose CDN it is. `{}` when `is_cdn` is `false`. From the `scale` tier.
-    #[serde(rename = "cdn", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "cdn",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub cdn: Option<Box<models::ClassDetail>>,
     /// Whose bot it is, what it does, and whether to believe it. `{}` when `is_bot` is `false`. From the `scale` tier.
-    #[serde(rename = "bot", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "bot",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub bot: Option<Box<models::BotDetail>>,
     /// Which residential proxy network had the address, and how steadily. `{}` when `is_resproxy` is `false`. On the `max` tier.
-    #[serde(rename = "resproxy", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "resproxy",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub resproxy: Option<Box<models::ProxyDetail>>,
     /// Which datacenter proxy service had the address, and how steadily. `{}` when `is_dcproxy` is `false`. On the `max` tier.
-    #[serde(rename = "dcproxy", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "dcproxy",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub dcproxy: Option<Box<models::ProxyDetail>>,
     /// Which mobile proxy network had the address, and how steadily. `{}` when `is_mobproxy` is `false`. On the `max` tier.
-    #[serde(rename = "mobproxy", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "mobproxy",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub mobproxy: Option<Box<models::ProxyDetail>>,
     /// Which ISP proxy service sells the address, and how sure we are of it. `{}` when `is_ispproxy` is `false`. On the `max` tier.
-    #[serde(rename = "ispproxy", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "ispproxy",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub ispproxy: Option<Box<models::IspproxyDetail>>,
     /// Which end of a public proxy is here, and when it last worked. `{}` when `is_pubproxy` is `false`. On the `max` tier.
-    #[serde(rename = "pubproxy", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "pubproxy",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub pubproxy: Option<Box<models::PubproxyDetail>>,
     /// Which phone network it is. `{}` when `is_carrier` is `false`. From the `scale` tier.
-    #[serde(rename = "carrier", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "carrier",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub carrier: Option<Box<models::CarrierDetail>>,
     /// Which satellite operator it is, and whom it sells to. `{}` when `is_satellite` is `false`. From the `scale` tier.
-    #[serde(rename = "satellite", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "satellite",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub satellite: Option<Box<models::SatelliteDetail>>,
     /// What the SSH server said of itself. `{}` when `is_ssh` is `false`. From the `scale` tier.
-    #[serde(rename = "ssh", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "ssh",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub ssh: Option<Box<models::SshDetail>>,
     /// What the mail server said of itself. `{}` when `is_smtp` is `false`. From the `scale` tier.
-    #[serde(rename = "smtp", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "smtp",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub smtp: Option<Box<models::SmtpDetail>>,
     /// What the web server answered, an entry for each port, the lowest first. `[]` when `is_web` is `false`. From the `scale` tier.
-    #[serde(rename = "web", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "web",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub web: Option<Vec<models::WebDetail>>,
     /// What the DNS server answered. `{}` when `is_dns_resolver` is `false`. From the `scale` tier.
-    #[serde(rename = "dns_resolver", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "dns_resolver",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub dns_resolver: Option<Box<models::DnsResolverDetail>>,
     /// When BitTorrent clients were here, and about how many. `{}` when `is_bittorrent` is `false`. From the `scale` tier.
-    #[serde(rename = "bittorrent", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "bittorrent",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub bittorrent: Option<Box<models::BitTorrentDetail>>,
-    #[serde(rename = "location", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "location",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub location: Option<Box<models::Location>>,
-    #[serde(rename = "asn", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "asn",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub asn: Option<Box<models::Asn>>,
-    #[serde(rename = "company", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "company",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub company: Option<Box<models::Company>>,
     /// The name reverse DNS (PTR) gives the address, or an empty string when we know of none. Whoever runs the network can put anything there, so take it as a hint and never as proof. On every plan.
-    #[serde(rename = "hostname", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "hostname",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub hostname: Option<String>,
-    #[serde(rename = "abuse", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "abuse",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub abuse: Option<Box<models::AbuseContact>>,
     /// What the `User-Agent` you sent with the lookup says it is, and whether this address bears that out. Missing when you sent none. From the `scale` tier.
-    #[serde(rename = "user_agent", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "user_agent",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub user_agent: Option<Box<models::UserAgentVerdict>>,
     /// Always `false`. A key past its quota gets a `429` and no answer, so there is nothing to test here. The field stays for clients that already read it.
-    #[serde(rename = "cap_reached", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "cap_reached",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub cap_reached: Option<bool>,
 }
 

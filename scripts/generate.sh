@@ -161,16 +161,22 @@ for model in bot_detail ssh_detail smtp_detail web_detail dns_resolver_detail bi
     done
 done
 
-# `is_vpn` and the AS's `type` are options because an answer may leave them out,
-# never because either can be null: a null there is an answer this client cannot
-# read, not an absent member, so each reads through src/held.rs too.
-for held in is_vpn:lookup_response type:asn; do
-    MEMBER="${held%%:*}" perl -0777 -pi -e '
-        my $m = $ENV{MEMBER};
-        s/(#\[serde\(rename = "$m",) (skip_serializing_if = "Option::is_none"\)\]\s+pub (?:r#)?$m: Option<(?:bool|String)>,)/$1 default, deserialize_with = "crate::held::not_null", $2/
-            or die "no optional $m here: teach this script its shape\n";
-    ' "src/generated/models/${held##*:}.rs"
-done
+# A lookup's members and the AS's `type` are options because an answer may leave
+# them out, never because one can be null: a null there is an answer this client
+# cannot read, not an absent member (7.2.0 read a null detail object or flag as
+# left out), so each reads through src/held.rs too. A member of the lookup in
+# another shape stops the script.
+perl -0777 -pi -e '
+    s/(#\[serde\(rename = "\w+",) (skip_serializing_if = "Option::is_none"\)\]\s+pub \w+: Option<)/$1 default, deserialize_with = "crate::held::not_null", $2/g;
+' src/generated/models/lookup_response.rs
+if perl -0777 -ne 'while (/(#\[serde\((?:[^\]]|\n)*?\)\])\s+pub \w+: Option</g) { print "$1\n" unless $1 =~ /crate::held::/ }' src/generated/models/lookup_response.rs | grep . ; then
+    echo "a lookup member above reads a null as left out: teach this script its shape" >&2
+    exit 1
+fi
+perl -0777 -pi -e '
+    s/(#\[serde\(rename = "type",) (skip_serializing_if = "Option::is_none"\)\]\s+pub r#type: Option<String>,)/$1 default, deserialize_with = "crate::held::not_null", $2/
+        or die "no optional type here: teach this script its shape\n";
+' src/generated/models/asn.rs
 
 # A closed vocabulary in an ANSWER is the API's to extend, and an exhaustive
 # enum failed the whole call on a value it was not built with (5.14.0). Each

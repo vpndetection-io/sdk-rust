@@ -33,6 +33,7 @@ pub struct Corpus {
     pub vocabulary: Vocabulary,
     #[serde(rename = "notAddresses")]
     pub not_addresses: NotAddresses,
+    pub unreadable: Unreadable,
 }
 
 /// Text `lookup` refuses with nothing sent.
@@ -52,6 +53,31 @@ pub struct Refusal {
     pub requests: usize,
     /// What the error's message starts with.
     pub message: String,
+}
+
+/// 200 bodies that are no answer, and the controls that are.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Unreadable {
+    pub why: String,
+    pub status: u16,
+    pub expect: UnreadableExpect,
+    pub controls: Vec<Body>,
+    pub cases: Vec<Body>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnreadableExpect {
+    pub kind: String,
+    pub retryable: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Body {
+    pub name: String,
+    pub text: String,
 }
 
 impl Corpus {
