@@ -64,7 +64,6 @@ const NOT_AN_ADDRESS: &str = "not a valid IP address";
 #[derive(Debug, Clone)]
 pub struct Client(Arc<Inner>);
 
-#[derive(Debug)]
 struct Inner {
     transport: Transport,
     cache: Option<Cache<String, Served>>,
@@ -78,6 +77,20 @@ struct Inner {
     /// When each cached answer expires, read by the tests that pin its life.
     #[cfg(test)]
     expiries: Arc<std::sync::Mutex<HashMap<String, Instant>>>,
+}
+
+// By hand, so a client printed into a log lists none of the addresses it has looked up, nor their
+// answers: the cache's own `Debug` prints every entry.
+impl std::fmt::Debug for Inner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Inner")
+            .field("transport", &self.transport)
+            .field("cached", &self.cache.is_some())
+            .field("concurrency", &self.concurrency)
+            .field("retries", &self.retries)
+            .field("timeout", &self.timeout)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Client {
