@@ -2,6 +2,17 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.3.0 - 2026-12-25
+
+### Fixes
+
+- Refuse text that is no IP address in lookup, with nothing sent ([`d5d8d92`](https://github.com/vpndetection-io/sdk-rust/commit/d5d8d925a42eee2eb887450acabcf62e55223233))
+- Keep tokens and the device code out of printed values ([`e159b4a`](https://github.com/vpndetection-io/sdk-rust/commit/e159b4ab7314a3c27226ae3637d75c38ceb719ca))
+- Keep a printed client from listing the addresses it looked up ([`24af129`](https://github.com/vpndetection-io/sdk-rust/commit/24af1296c7e47b5092eaaa6c79699d9671842344))
+- Refuse a null flag or detail object as an answer the client cannot read ([`7e705b2`](https://github.com/vpndetection-io/sdk-rust/commit/7e705b25a1540d31113bceba980b0fd56dc01c27))
+- Treat an empty download Location as a server error, retried ([`b6c330a`](https://github.com/vpndetection-io/sdk-rust/commit/b6c330a4469d213b197f4b5be0b4db1aa8581942))
+- Middleware: recognize 7 more crawlers ([`bcb0a2b`](https://github.com/vpndetection-io/sdk-rust/commit/bcb0a2b8936c2cbc6822cab5b12cded8d6329290))
+
 ## 7.2.0 - 2026-12-24
 
 ### Features
