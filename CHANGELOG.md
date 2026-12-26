@@ -2,6 +2,14 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.3.1 - 2026-12-26
+
+### Fixes
+
+- Refuse a null inside a detail object as an answer the client cannot read ([`927ec9a`](https://github.com/vpndetection-io/sdk-rust/commit/927ec9a54ebd9769911adc893a05c1600d53fccc))
+- Middleware: ignore an any-of entry that names nothing ([`f55285f`](https://github.com/vpndetection-io/sdk-rust/commit/f55285f139cf054c7f3b25dcd06202c533cd286d))
+- Middleware: recognize 8 more crawlers ([`5a7a6f7`](https://github.com/vpndetection-io/sdk-rust/commit/5a7a6f7c393def6b4c1ce8833b94acf8bf23ce3b))
+
 ## 7.3.0 - 2026-12-25
 
 ### Fixes
