@@ -145,6 +145,11 @@ function fetchIndex() {
             exit 1
             ;;
     esac
+    # A block page answers 200 too, and every crate's entry has a version.
+    if [ "$status" = 200 ] && [[ "$INDEX_BODY" != *'"vers":'* ]] ; then
+        echo "==> FAILED: ${url} answered 200 with no version of ${CRATE}" >&2
+        exit 1
+    fi
 }
 
 # Every version the sparse index serves, ascending, yanked ones dropped. This is
