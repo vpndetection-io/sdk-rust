@@ -15,13 +15,28 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SmtpDetail {
     /// The port the mail server answered on, which is always `587`, where people hand in the mail they send.
-    #[serde(rename = "port", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "port",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub port: Option<i32>,
     /// The server's greeting, usually with its host name and software. It is cut at 512 characters.
-    #[serde(rename = "banner", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "banner",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub banner: Option<String>,
     /// Always `true`: a port that was open and never greeted anybody isn't reported.
-    #[serde(rename = "session_ok", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "session_ok",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub session_ok: Option<bool>,
     /// The first day the port was open, within the last 90.
     #[serde(

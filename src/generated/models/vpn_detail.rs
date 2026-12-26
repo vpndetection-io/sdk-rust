@@ -15,10 +15,20 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VpnDetail {
     /// The VPN's ID, the one to compare in code. It is empty for a VPN we can't name, so test `is_vpn` when you mean any VPN.
-    #[serde(rename = "provider", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "provider",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub provider: Option<String>,
     /// The VPN's name, to show to people. It is empty when `provider` is, or when our catalog has no name for the ID.
-    #[serde(rename = "provider_name", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "provider_name",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub provider_name: Option<String>,
     /// The last day the address was seen as this VPN's. One that is weeks back may be a server the VPN has left.
     #[serde(
@@ -29,7 +39,12 @@ pub struct VpnDetail {
     )]
     pub last_seen: Option<chrono::NaiveDate>,
     /// How sure we are that it is a VPN: `high`, `medium` or `low`. Where a customer refused by mistake costs you more than a VPN let in, refuse on `high` and ask for more on the others. On the `max` tier.
-    #[serde(rename = "confidence", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "confidence",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub confidence: Option<String>,
 }
 

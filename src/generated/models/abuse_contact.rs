@@ -18,25 +18,60 @@ pub struct AbuseContact {
     #[serde(rename = "email")]
     pub email: String,
     /// Who the contact is: a desk, a person, or the organization that holds the block.
-    #[serde(rename = "name", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "name",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub name: Option<String>,
     /// The contact's phone number, empty when none is published.
-    #[serde(rename = "phone", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "phone",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub phone: Option<String>,
     /// The contact's postal address, empty when none is published.
-    #[serde(rename = "address", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "address",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub address: Option<String>,
     /// The country of the address block, as a two-letter ISO 3166 code.
-    #[serde(rename = "country", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "country",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub country: Option<String>,
     /// The block of addresses the contact answers for, as its first and its last.
-    #[serde(rename = "network", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "network",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub network: Option<String>,
     /// Whether the contact answered ARIN's yearly check. Other registries publish no such thing, so outside ARIN's region (the United States, Canada and many Caribbean and North Atlantic islands) `false` tells you nothing about the contact.
-    #[serde(rename = "validated", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "validated",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub validated: Option<bool>,
     /// The day since which the contact has left ARIN's check without an answer. It is empty when it did answer, and where nobody checks.
-    #[serde(rename = "unvalidated_since", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "unvalidated_since",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub unvalidated_since: Option<String>,
 }
 

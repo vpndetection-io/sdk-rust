@@ -161,22 +161,29 @@ for model in bot_detail ssh_detail smtp_detail web_detail dns_resolver_detail bi
     done
 done
 
-# A lookup's members and the AS's `type` are options because an answer may leave
-# them out, never because one can be null: a null there is an answer this client
-# cannot read, not an absent member (7.2.0 read a null detail object or flag as
-# left out), so each reads through src/held.rs too. A member of the lookup in
-# another shape stops the script.
-perl -0777 -pi -e '
-    s/(#\[serde\(rename = "\w+",) (skip_serializing_if = "Option::is_none"\)\]\s+pub \w+: Option<)/$1 default, deserialize_with = "crate::held::not_null", $2/g;
-' src/generated/models/lookup_response.rs
-if perl -0777 -ne 'while (/(#\[serde\((?:[^\]]|\n)*?\)\])\s+pub \w+: Option</g) { print "$1\n" unless $1 =~ /crate::held::/ }' src/generated/models/lookup_response.rs | grep . ; then
-    echo "a lookup member above reads a null as left out: teach this script its shape" >&2
-    exit 1
-fi
-perl -0777 -pi -e '
-    s/(#\[serde\(rename = "type",) (skip_serializing_if = "Option::is_none"\)\]\s+pub r#type: Option<String>,)/$1 default, deserialize_with = "crate::held::not_null", $2/
-        or die "no optional type here: teach this script its shape\n";
-' src/generated/models/asn.rs
+# A lookup's members, and those of every object inside it, are options because an
+# answer may leave them out, never because one can be null: a null there is an
+# answer this client cannot read, not an absent member (7.3.0 still read one
+# inside a detail object as left out), so each reads through src/held.rs too. An
+# optional date already reads through src/dates.rs, which refuses a null as well.
+# The objects are whatever the lookup names, so one the spec adds is covered;
+# a member in another shape, or an object inside an object, stops the script.
+details="$(grep -oE 'models::\w+' src/generated/models/lookup_response.rs |
+    sed -E 's/^models:://; s/([a-z0-9])([A-Z])/\1_\2/g' | tr '[:upper:]' '[:lower:]' | sort -u)"
+for model in lookup_response $details; do
+    file="src/generated/models/$model.rs"
+    if [ "$model" != lookup_response ] && grep -q 'models::' "$file"; then
+        echo "$file holds an object of its own: teach this script to hold its members too" >&2
+        exit 1
+    fi
+    perl -0777 -pi -e '
+        s/(#\[serde\(rename = "\w+",) (skip_serializing_if = "Option::is_none"\)\]\s+pub (?:r#)?\w+: Option<)/$1 default, deserialize_with = "crate::held::not_null", $2/g;
+    ' "$file"
+    if perl -0777 -ne 'while (/(#\[serde\((?:[^\]]|\n)*?\)\])\s+pub (?:r#)?\w+: Option</g) { print "$1\n" unless $1 =~ /crate::(held|dates)::/ }' "$file" | grep . ; then
+        echo "a member above, in $file, reads a null as left out: teach this script its shape" >&2
+        exit 1
+    fi
+done
 
 # A closed vocabulary in an ANSWER is the API's to extend, and an exhaustive
 # enum failed the whole call on a value it was not built with (5.14.0). Each

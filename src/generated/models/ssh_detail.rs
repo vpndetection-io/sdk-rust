@@ -15,16 +15,36 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SshDetail {
     /// The port the SSH server answered on, which is always `22`.
-    #[serde(rename = "port", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "port",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub port: Option<i32>,
     /// How the server introduced itself, usually with its software and version. It is cut at 512 characters.
-    #[serde(rename = "banner", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "banner",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub banner: Option<String>,
     /// The fingerprint of the server's host key: `SHA256:` and 64 hexadecimal digits. `ssh-keygen` prints the same fingerprint in base64, so convert one of them before you compare.
-    #[serde(rename = "host_key_fp", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "host_key_fp",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub host_key_fp: Option<String>,
     /// Always `true`: a port that was open and never answered as SSH isn't reported.
-    #[serde(rename = "session_ok", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "session_ok",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub session_ok: Option<bool>,
     /// The first day the port was open, within the last 90.
     #[serde(

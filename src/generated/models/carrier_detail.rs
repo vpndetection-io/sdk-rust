@@ -15,19 +15,44 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CarrierDetail {
     /// The phone network's name.
-    #[serde(rename = "name", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "name",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub name: Option<String>,
     /// The phone network's mobile country code, such as `310` for the United States.
-    #[serde(rename = "mcc", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "mcc",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub mcc: Option<String>,
     /// The phone network's mobile network code, which names the network together with `mcc`. Keep it as text, since a leading zero is part of it.
-    #[serde(rename = "mnc", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "mnc",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub mnc: Option<String>,
     /// The phone network's country, as a two-letter ISO 3166 code.
-    #[serde(rename = "country", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "country",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub country: Option<String>,
     /// How sure we are that the address is the phone network's: `high`, or `medium` where we are less sure.
-    #[serde(rename = "confidence", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "confidence",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub confidence: Option<String>,
 }
 

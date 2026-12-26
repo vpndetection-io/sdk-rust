@@ -15,10 +15,20 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct IspproxyDetail {
     /// The proxy service's ID. Below `high` confidence it is our best guess, and it is empty when we have none.
-    #[serde(rename = "provider", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "provider",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub provider: Option<String>,
     /// The service's name, to show to people. It is empty when `provider` is, or when our catalog has no name for the ID.
-    #[serde(rename = "provider_name", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "provider_name",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub provider_name: Option<String>,
     /// The day the address was first listed as an ISP proxy. It stays the same for as long as the address is listed.
     #[serde(
@@ -37,7 +47,12 @@ pub struct IspproxyDetail {
     )]
     pub last_seen: Option<chrono::NaiveDate>,
     /// How sure we are that this is an ISP proxy: `high` is sure, and `medium` is likely. `low` is a maybe, too weak to refuse anybody on by itself.
-    #[serde(rename = "confidence", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "confidence",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub confidence: Option<Confidence>,
 }
 

@@ -15,10 +15,20 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BitTorrentDetail {
     /// Whether a client was certainly here: one answered, or two or more others reported it at the same time.
-    #[serde(rename = "verified", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "verified",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub verified: Option<bool>,
     /// Whether a client made its ID out of this very address, as BEP 42 asks. That is good evidence of a real client, even when `verified` is `false`.
-    #[serde(rename = "id_matches_ip", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "id_matches_ip",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub id_matches_ip: Option<bool>,
     /// The first of the 90 days on which a client was seen here.
     #[serde(
@@ -37,22 +47,52 @@ pub struct BitTorrentDetail {
     )]
     pub last_seen: Option<String>,
     /// The last day a client here could be reached from outside, as `YYYY-MM-DD`, or an empty string when none could, as behind most home routers.
-    #[serde(rename = "last_reachable", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "last_reachable",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub last_reachable: Option<String>,
     /// On how many of the 90 days a client was seen here.
-    #[serde(rename = "days_seen", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "days_seen",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub days_seen: Option<i32>,
     /// How many different ports clients used here over the 90 days.
-    #[serde(rename = "num_ports", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "num_ports",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub num_ports: Option<i32>,
     /// The most ports in use on one day: about how many clients shared the address at once. It is high on a VPN or a phone network.
-    #[serde(rename = "peak_num_ports", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "peak_num_ports",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub peak_num_ports: Option<i32>,
     /// Whether this is a program that maps the BitTorrent network, and not people sharing files.
-    #[serde(rename = "indexer", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "indexer",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub indexer: Option<bool>,
     /// The two-letter codes by which the clients name themselves, such as `LT` (libtorrent, in qBittorrent and Deluge) or `UT` (uTorrent). `[]` when none did.
-    #[serde(rename = "clients", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "clients",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub clients: Option<Vec<String>>,
 }
 

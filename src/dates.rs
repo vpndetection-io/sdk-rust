@@ -42,17 +42,13 @@ pub(crate) fn option_date_time<'de, D: Deserializer<'de>>(
         .transpose()
 }
 
-/// An optional `format: date` member, such as a lookup's `last_seen`: absent
-/// or null is `None`, as `Option::deserialize` reads it. Its field also needs
-/// `default`, since a field with its own reader is otherwise required.
+/// An optional `format: date` member, such as a lookup's `last_seen`: absent is
+/// `None`, through the field's `default`, and a null is refused, since no answer
+/// holds one. A field with its own reader is otherwise required.
 pub(crate) fn option_date<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<NaiveDate>, D::Error> {
-    Option::<String>::deserialize(deserializer)?
-        .map(|value| {
-            parse_date(&value).ok_or_else(|| D::Error::custom(format!("{value:?} is not a date")))
-        })
-        .transpose()
+    date(deserializer).map(Some)
 }
 
 /// A required `format: date` member whose field stays the `String` it was
@@ -66,18 +62,13 @@ pub(crate) fn date_string<'de, D: Deserializer<'de>>(deserializer: D) -> Result<
     }
 }
 
-/// An optional `format: date` member whose field stays an `Option<String>`,
-/// as [`date_string`] keeps a required one: absent or null is `None`. Its field
-/// also needs `default`.
+/// An optional `format: date` member whose field stays an `Option<String>`, as
+/// [`date_string`] keeps a required one: absent is `None` and a null is refused,
+/// as [`option_date`] has it. Its field also needs `default`.
 pub(crate) fn option_date_string<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<String>, D::Error> {
-    Option::<String>::deserialize(deserializer)?
-        .map(|value| match parse_date(&value) {
-            Some(_) => Ok(value),
-            None => Err(D::Error::custom(format!("{value:?} is not a date"))),
-        })
-        .transpose()
+    date_string(deserializer).map(Some)
 }
 
 /// An optional, nullable `format: date-time` member, read as
@@ -153,7 +144,7 @@ mod tests {
     fn each_generated_shape_reads_through_the_strict_reader() {
         let read = |json: &str| serde_json::from_str::<VpnDetail>(json).map(|v| v.last_seen);
         assert_eq!(read("{}").expect("absent"), None);
-        assert_eq!(read(r#"{"last_seen":null}"#).expect("null"), None);
+        assert!(read(r#"{"last_seen":null}"#).is_err());
         assert_eq!(
             read(r#"{"last_seen":"2026-10-20"}"#).expect("a date").map(|d| d.to_string()),
             Some("2026-10-20".to_owned())

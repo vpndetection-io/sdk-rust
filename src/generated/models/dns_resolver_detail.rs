@@ -15,16 +15,36 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DnsResolverDetail {
     /// The port the DNS server answered on, which is always `53`.
-    #[serde(rename = "port", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "port",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub port: Option<i32>,
     /// Whether the server offers to resolve names for others. It can offer and still refuse: see `rcode`.
-    #[serde(rename = "recursion_available", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "recursion_available",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub recursion_available: Option<bool>,
     /// The code of the server's answer, as a number: `0` for no error, `3` for no such name, `5` for refused.
-    #[serde(rename = "rcode", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "rcode",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub rcode: Option<i32>,
     /// Whether the server resolved a name for a stranger, and got it right. `true` is a working open resolver.
-    #[serde(rename = "answer_correct", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "answer_correct",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub answer_correct: Option<bool>,
     /// The first day the server answered, within the last 90.
     #[serde(

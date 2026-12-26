@@ -5,6 +5,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
+use serde_json::json;
 use support::{Route, Stub};
 use vpndetection::{
     BatchOptions, Client, DatabaseFormat, DownloadOutcome, Error, ErrorKind, LicenseType,
@@ -971,10 +972,6 @@ async fn a_date_in_its_own_form_reads() {
         ("/9.9.9.9".to_owned(), Route::ok(seen("vpn", "last_seen", "2026-10-20"))),
         ("/7.7.7.7".to_owned(), Route::ok(seen("ispproxy", "first_seen", "2026-02-28"))),
         ("/1.1.1.1".to_owned(), Route::ok(r#"{"ip":"1.1.1.1","is_vpn":true,"vpn":{}}"#)),
-        (
-            "/8.8.8.8".to_owned(),
-            Route::ok(r#"{"ip":"8.8.8.8","is_vpn":true,"vpn":{"last_seen":null}}"#),
-        ),
     ])
     .await;
     let client = stub.client().api_key("key").build().expect("build");
@@ -992,10 +989,8 @@ async fn a_date_in_its_own_form_reads() {
     let isp = isp.ispproxy.as_ref().expect("ispproxy");
     assert_eq!(isp.first_seen.map(|d| d.to_string()).as_deref(), Some("2026-02-28"));
     assert_eq!(isp.last_seen, None, "an optional date may be absent");
-    for ip in ["1.1.1.1", "8.8.8.8"] {
-        let answer = client.lookup(ip).await.expect(ip);
-        assert_eq!(answer.vpn.as_ref().expect("vpn").last_seen, None, "{ip}");
-    }
+    let bare = client.lookup("1.1.1.1").await.expect("lookup");
+    assert_eq!(bare.vpn.as_ref().expect("vpn").last_seen, None);
 }
 
 /// RFC 3339 lets a date-time's `T` and `Z` be lowercase, and through 5.9.3 one
@@ -1876,4 +1871,165 @@ async fn a_served_is_bogon_reaches_the_result() {
     let batch = client.lookup_batch(["8.8.8.8", "8.8.4.4"], BatchOptions::new()).await;
     assert!(batch["8.8.8.8"].as_ref().expect("8.8.8.8").is_bogon, "batch: want the served true");
     assert!(!batch["8.8.4.4"].as_ref().expect("8.8.4.4").is_bogon, "batch: want the served false");
+}
+
+/// No member of a lookup answer may be null, at any depth, so a null inside a
+/// detail object is an answer the call cannot read, a retried `server_error`,
+/// and in a batch that entry's. Through 7.3.0 each read as left out.
+#[tokio::test]
+async fn a_null_inside_a_detail_object_is_an_answer_the_client_cannot_read() {
+    let location = json!({
+        "continent": "", "continent_name": "", "country": "", "country_name": "", "timezone": "",
+        "currency_code": "", "currency_name": "", "currency_symbol": "", "flag_emoji": "",
+        "flag_unicode": "",
+    });
+    let asn = json!({
+        "asn": 0, "name": "", "domain": "", "prefix": "", "country": "", "rpki_status": "",
+    });
+    let company = json!({ "name": "", "domain": "" });
+    let abuse = json!({ "email": "" });
+    // Each detail object with the members it requires, then those it may leave out.
+    let details: [(&str, &serde_json::Value, &[&str]); 16] = [
+        ("vpn", &json!({}), &["provider", "provider_name", "last_seen", "confidence"]),
+        ("hosting", &json!({}), &["provider", "provider_name", "confidence", "last_seen"]),
+        (
+            "bot",
+            &json!({}),
+            &[
+                "provider",
+                "provider_name",
+                "agents",
+                "categories",
+                "verified",
+                "identity",
+                "verified_by",
+                "confidence",
+                "first_seen",
+                "last_seen",
+            ],
+        ),
+        (
+            "resproxy",
+            &json!({}),
+            &[
+                "provider",
+                "provider_name",
+                "first_seen",
+                "last_seen",
+                "hits",
+                "hits_days_pct",
+                "providers_num",
+            ],
+        ),
+        (
+            "ispproxy",
+            &json!({}),
+            &["provider", "provider_name", "first_seen", "last_seen", "confidence"],
+        ),
+        (
+            "pubproxy",
+            &json!({}),
+            &["entry", "exit", "protocols", "num_ports", "num_proxies", "last_seen", "last_usable"],
+        ),
+        ("carrier", &json!({}), &["name", "mcc", "mnc", "country", "confidence"]),
+        (
+            "satellite",
+            &json!({}),
+            &["provider", "provider_name", "orbit", "segment", "country", "asn", "confidence"],
+        ),
+        (
+            "ssh",
+            &json!({}),
+            &["port", "banner", "host_key_fp", "session_ok", "first_seen", "last_seen"],
+        ),
+        ("smtp", &json!({}), &["port", "banner", "session_ok", "first_seen", "last_seen"]),
+        (
+            "dns_resolver",
+            &json!({}),
+            &["port", "recursion_available", "rcode", "answer_correct", "first_seen", "last_seen"],
+        ),
+        (
+            "bittorrent",
+            &json!({}),
+            &[
+                "verified",
+                "id_matches_ip",
+                "first_seen",
+                "last_seen",
+                "last_reachable",
+                "days_seen",
+                "num_ports",
+                "peak_num_ports",
+                "indexer",
+                "clients",
+            ],
+        ),
+        (
+            "location",
+            &location,
+            &[
+                "region",
+                "region_code",
+                "city",
+                "postal_code",
+                "latitude",
+                "longitude",
+                "accuracy_radius",
+                "geoname_id",
+                "dma_code",
+                "last_changed",
+            ],
+        ),
+        ("asn", &asn, &["type"]),
+        ("company", &company, &["type", "country"]),
+        (
+            "abuse",
+            &abuse,
+            &["name", "phone", "address", "country", "network", "validated", "unvalidated_since"],
+        ),
+    ];
+
+    let answer = |ip: &str, object: &str, value: &serde_json::Value| {
+        let mut body = json!({ "ip": ip });
+        body[object] = value.clone();
+        body.to_string()
+    };
+    let mut cases = vec![
+        r#"{"ip":"8.8.8.8","is_vpn":true,"vpn":{"provider":null}}"#.to_owned(),
+        r#"{"ip":"8.8.8.8","location":{"city":null}}"#.to_owned(),
+    ];
+    let mut controls = Vec::new();
+    for (object, required, optional) in details {
+        controls.push(answer("8.8.8.8", object, required));
+        for member in optional {
+            let mut value = required.clone();
+            value[*member] = serde_json::Value::Null;
+            cases.push(answer("8.8.8.8", object, &value));
+        }
+    }
+
+    for body in &controls {
+        let stub = Stub::start([("/8.8.8.8".to_owned(), Route::ok(body.clone()))]).await;
+        stub.client().retries(0).build().expect("build").lookup("8.8.8.8").await.expect(body);
+    }
+
+    let mut answered = Vec::new();
+    for body in &cases {
+        let stub = Stub::start([("/8.8.8.8".to_owned(), Route::ok(body.clone()))]).await;
+        let client = stub.client().no_cache().retries(1).build().expect("build");
+
+        let Err(err) = client.lookup("8.8.8.8").await else {
+            answered.push(body);
+            continue;
+        };
+        assert_eq!(err.kind(), ErrorKind::ServerError, "{body}: {err}");
+        assert!(err.retryable(), "{body}: {err}");
+        assert_eq!(err.status(), Some(200), "{body}: {err}");
+        assert_eq!(stub.count(), 2, "{body}: retried like any unreadable answer");
+
+        let mut batch = client.lookup_batch(["8.8.8.8"], BatchOptions::new()).await;
+        let err = batch.swap_remove("8.8.8.8").expect("answered").expect_err(body);
+        assert_eq!(err.kind(), ErrorKind::ServerError, "batch, {body}: {err}");
+    }
+    assert!(answered.is_empty(), "{} of {} answered: {answered:#?}", answered.len(), cases.len());
 }

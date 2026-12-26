@@ -15,19 +15,44 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PubproxyDetail {
     /// Whether a public proxy listens on the address.
-    #[serde(rename = "entry", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "entry",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub entry: Option<bool>,
     /// Whether a public proxy's traffic comes out of the address, as your visitor's would.
-    #[serde(rename = "exit", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "exit",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub exit: Option<bool>,
     /// What the proxies here speak: `http`, `https` (an HTTP proxy that tunnels HTTPS as well), `socks4` or `socks5`. `[]` when that isn't known.
-    #[serde(rename = "protocols", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "protocols",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub protocols: Option<Vec<String>>,
     /// On how many ports a public proxy listens here. `0` when the address is only an `exit`, or when the port isn't known.
-    #[serde(rename = "num_ports", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "num_ports",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub num_ports: Option<i32>,
     /// How many public proxies send their traffic out from here. `0` when the address is only an `entry`.
-    #[serde(rename = "num_proxies", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "num_proxies",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub num_proxies: Option<i32>,
     /// The last day either end of a public proxy was seen here, never more than 90 days ago.
     #[serde(
@@ -38,7 +63,12 @@ pub struct PubproxyDetail {
     )]
     pub last_seen: Option<chrono::NaiveDate>,
     /// The last day a request through one of these proxies got an answer, as `YYYY-MM-DD`, or an empty string when none did in the 90 days.
-    #[serde(rename = "last_usable", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "last_usable",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub last_usable: Option<String>,
 }
 

@@ -15,10 +15,20 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProxyDetail {
     /// The proxy network's ID. When several had the address, this is the one that had it on the most days. It is empty when we can't say which it was.
-    #[serde(rename = "provider", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "provider",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub provider: Option<String>,
     /// The proxy network's name, to show to people. It is empty when `provider` is, or when our catalog has no name for the ID.
-    #[serde(rename = "provider_name", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "provider_name",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub provider_name: Option<String>,
     /// The first of the last 90 days on which a proxy network had the address. It may have had it before that too.
     #[serde(
@@ -37,13 +47,28 @@ pub struct ProxyDetail {
     )]
     pub last_seen: Option<chrono::NaiveDate>,
     /// How many times the address turned up in a proxy network over the 90 days.
-    #[serde(rename = "hits", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "hits",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub hits: Option<i32>,
     /// On what share of the 90 days, in percent, the address was in the proxy network that had it the most: `100` is every day, `1` a single one.
-    #[serde(rename = "hits_days_pct", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "hits_days_pct",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub hits_days_pct: Option<i32>,
     /// How many different proxy networks had the address over the 90 days.
-    #[serde(rename = "providers_num", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "providers_num",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub providers_num: Option<i32>,
 }
 

@@ -15,28 +15,68 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BotDetail {
     /// The ID of the company that runs the bot. For an unverified address it is the company the bot claims to be from, so test `verified` before you trust it. It is empty when nobody is known.
-    #[serde(rename = "provider", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "provider",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub provider: Option<String>,
     /// The name of the company in `provider`, to show to people. It is empty when `provider` is, or when our catalog has no name for the ID.
-    #[serde(rename = "provider_name", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "provider_name",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub provider_name: Option<String>,
     /// The bots at work here, by the names they use in a `User-Agent`, such as `Googlebot` or `GPTBot`. For an unverified address, these are the names it claimed. `[]` when there are none.
-    #[serde(rename = "agents", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "agents",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub agents: Option<Vec<String>>,
     /// What the bots here do, so that you can let search engines in and keep AI training out: `search_engine`, `ai_training`, `ai_search`, `ai_assistant`, `ai_agent`, `seo`, `ads`, `preview`, `feed`, `monitoring`, `archiver`, `scanner`, `link_security`, `webhook` or `other`. `[]` when that isn't known.
-    #[serde(rename = "categories", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "categories",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub categories: Option<Vec<String>>,
     /// Whether the company that runs the bot vouches for this address. It is the field to test before you let a crawler past your other rules.
-    #[serde(rename = "verified", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "verified",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub verified: Option<bool>,
     /// How far to believe that the bot is what it says. `verified`: its operator vouches for the address. `declared`: it says it is a bot, and nobody can check. `spoofed`: it used the name of a bot whose operator vouches for other addresses. `undeclared`: it passes for a browser, or gives no name, and behaves like a program.
-    #[serde(rename = "identity", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "identity",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub identity: Option<String>,
     /// How a verified address was checked. `list`: its operator publishes it. `rdns`: its reverse DNS name is one the operator documents, and leads back to the address. `owner`: it is in the operator's own address space. It is empty for any other address.
-    #[serde(rename = "verified_by", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "verified_by",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub verified_by: Option<String>,
     /// How sure we are of what this object says: `high`, or `medium` where we are less sure.
-    #[serde(rename = "confidence", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "confidence",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub confidence: Option<String>,
     /// The first day we knew the address as a bot's.
     #[serde(

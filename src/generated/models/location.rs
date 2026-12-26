@@ -45,34 +45,84 @@ pub struct Location {
     #[serde(rename = "flag_unicode")]
     pub flag_unicode: String,
     /// The state, province or region. From the `starter` tier.
-    #[serde(rename = "region", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "region",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub region: Option<String>,
     /// The region's ISO 3166-2 code, the one to compare when a rule is about a single state. Some regions have none. From the `starter` tier.
-    #[serde(rename = "region_code", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "region_code",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub region_code: Option<String>,
     /// The city. When all we know is the region or the country, it is the likeliest city there, so read `accuracy_radius` before you rely on it. From the `starter` tier.
-    #[serde(rename = "city", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "city",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub city: Option<String>,
     /// The address's own postal code where we know it, and otherwise the city's main one. It is empty in countries that have none, and where we know of none. From the `starter` tier.
-    #[serde(rename = "postal_code", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "postal_code",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub postal_code: Option<String>,
     /// The latitude of the city, and not of the visitor's house. From the `starter` tier.
-    #[serde(rename = "latitude", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "latitude",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub latitude: Option<f64>,
     /// The longitude of the city. From the `starter` tier.
-    #[serde(rename = "longitude", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "longitude",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub longitude: Option<f64>,
     /// How far off the place can be, in kilometers: two times in three, the true one is within this distance. `20000` is anywhere on Earth, as for an anycast address. From the `starter` tier.
-    #[serde(rename = "accuracy_radius", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "accuracy_radius",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub accuracy_radius: Option<i32>,
     /// The city's ID in GeoNames, to join with other data about places. From the `starter` tier.
-    #[serde(rename = "geoname_id", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "geoname_id",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub geoname_id: Option<String>,
     /// The code of the US television market (DMA) the city is in, such as `501` for New York. It is empty outside the US. From the `starter` tier.
-    #[serde(rename = "dma_code", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "dma_code",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub dma_code: Option<String>,
     /// The last day this address moved to another place in our data, as `YYYY-MM-DD`. From the `starter` tier.
-    #[serde(rename = "last_changed", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "last_changed",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub last_changed: Option<String>,
 }
 

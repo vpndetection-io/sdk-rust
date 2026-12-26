@@ -15,25 +15,60 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SatelliteDetail {
     /// The operator's ID, the one to compare in code.
-    #[serde(rename = "provider", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "provider",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub provider: Option<String>,
     /// The operator's name, to show to people.
-    #[serde(rename = "provider_name", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "provider_name",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub provider_name: Option<String>,
     /// How high the satellites fly: `leo` (low), `meo` (medium) or `geo` (geostationary). Over `geo` a round trip takes more than half a second, so a slow visitor there isn't a suspicious one.
-    #[serde(rename = "orbit", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "orbit",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub orbit: Option<String>,
     /// Whom the operator sells these addresses to: `consumer`, `enterprise`, `maritime`, `aviation`, or `mixed` when several of them share the addresses.
-    #[serde(rename = "segment", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "segment",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub segment: Option<String>,
     /// The country of the people behind the address, as a two-letter ISO 3166 code.
-    #[serde(rename = "country", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "country",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub country: Option<String>,
     /// The AS number the operator announces the address from.
-    #[serde(rename = "asn", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "asn",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub asn: Option<i32>,
     /// How sure we are that the operator's customers are behind the address: `high`, or `medium` where we are less sure.
-    #[serde(rename = "confidence", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "confidence",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub confidence: Option<String>,
 }
 
