@@ -2107,3 +2107,46 @@ async fn a_login_in_the_base_url_is_never_printed() {
     let err = outcome.expect_err("a page");
     assert_eq!(err.kind(), ErrorKind::ServerError, "{err}");
 }
+
+/// A request carries one `Authorization` header. A client with an API key and a
+/// login in its base URL sent two, the login's `Basic` and then the key's
+/// `Bearer`; the login goes alone. One that cannot be decoded makes no header,
+/// so the key still goes.
+#[tokio::test]
+async fn a_login_in_the_base_url_goes_in_the_keys_place() {
+    let stub = Stub::start([
+        ("/8.8.8.8".to_owned(), Route::ok(r#"{"ip":"8.8.8.8","is_vpn":false}"#)),
+        ("/api/v1/database/list".to_owned(), Route::ok(r#"{"databases":[]}"#)),
+        (
+            "/api/v1/database/download".to_owned(),
+            Route::json(302, "").header("location", "https://a.example/file"),
+        ),
+    ])
+    .await;
+
+    for (login, header) in [
+        ("someone:hunter2", "Basic c29tZW9uZTpodW50ZXIy"),
+        ("token", "Basic dG9rZW46"),
+        ("%E9:pw", "Bearer key"),
+    ] {
+        let base = stub.base_url.replace("//", &format!("//{login}@"));
+        let client = stub.client().base_url(base).api_key("key").build().expect("build");
+        let before = stub.count();
+        client.lookup("8.8.8.8").await.expect("lookup");
+        client.lookup_batch(["8.8.4.4"], BatchOptions::new()).await;
+        client.database().list().await.expect("list");
+        client.database().download_url("bogon_ip_v1", DatabaseFormat::Csvgz).await.expect("link");
+
+        let calls = stub.requests().split_off(before);
+        assert_eq!(calls.len(), 4, "{login}");
+        for call in calls {
+            let sent: Vec<&str> = call
+                .headers
+                .iter()
+                .filter(|(name, _)| name == "authorization")
+                .map(|(_, value)| value.as_str())
+                .collect();
+            assert_eq!(sent, [header], "{login}: {} {}", call.method, call.path);
+        }
+    }
+}
