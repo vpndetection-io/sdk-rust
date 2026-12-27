@@ -474,7 +474,7 @@ impl Client {
                         }
                         Ok(served)
                     }
-                    Err(err) => Err(unreadable_entry(&ip, &err)),
+                    Err(err) => Err(unreadable_entry(&err)),
                 }
             } else if let Some(failed) = body.errors.remove(&ip) {
                 match serde_json::from_value::<BatchLookupError>(failed) {
@@ -482,12 +482,12 @@ impl Client {
                         u16::try_from(failed.status).unwrap_or(500),
                         &failed.error,
                     )),
-                    Err(err) => Err(unreadable_entry(&ip, &err)),
+                    Err(err) => Err(unreadable_entry(&err)),
                 }
             } else {
                 Err(Error::Api {
                     kind: ErrorKind::ServerError,
-                    message: format!("the batch answer did not include {ip}"),
+                    message: "the batch answer did not include this address".to_owned(),
                     status: 200,
                     retry_after: None,
                 })
@@ -756,11 +756,12 @@ struct BatchAnswer {
 
 /// An entry of a readable batch answer that is no answer for its address: the
 /// server error a 2xx the call cannot read is, carrying 200 as an address the
-/// answer left out does.
-fn unreadable_entry(ip: &str, err: &serde_json::Error) -> Error {
+/// answer left out does. Neither message holds the address, which the result
+/// is keyed by and a visitor may have written.
+fn unreadable_entry(err: &serde_json::Error) -> Error {
     Error::Api {
         kind: ErrorKind::ServerError,
-        message: format!("could not decode the batch answer for {ip}: {err}"),
+        message: format!("could not decode the batch answer for this address: {err}"),
         status: 200,
         retry_after: None,
     }

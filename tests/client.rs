@@ -2033,3 +2033,23 @@ async fn a_null_inside_a_detail_object_is_an_answer_the_client_cannot_read() {
     }
     assert!(answered.is_empty(), "{} of {} answered: {answered:#?}", answered.len(), cases.len());
 }
+
+/// A batch sends what it is given, and an entry the answer leaves out or garbles
+/// is named by its key alone: the text may be a visitor's.
+#[tokio::test]
+async fn a_batch_entrys_error_does_not_repeat_the_text_asked_about() {
+    let stub = Stub::start([]).await;
+    let text = "x\nforged log line";
+    let body = json!({ "results": { "y forged": 1 }, "errors": { "z forged": 1 } }).to_string();
+    stub.sequence("/batch", [Route::ok(body)]);
+    let client = stub.client().retries(0).build().expect("build");
+
+    let answers = client.lookup_batch([text, "y forged", "z forged"], BatchOptions::new()).await;
+
+    assert_eq!(answers.len(), 3);
+    for (key, answer) in answers {
+        let err = answer.expect_err(&key);
+        assert_eq!(err.kind(), ErrorKind::ServerError, "{err}");
+        assert!(!err.to_string().contains("forged"), "{err}");
+    }
+}
