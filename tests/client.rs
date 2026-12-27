@@ -2211,3 +2211,18 @@ async fn a_login_in_the_base_url_goes_in_the_keys_place() {
         }
     }
 }
+
+/// reqwest leaves a login it cannot decode in the URL, so a page on the download
+/// link is compared without it either way.
+#[tokio::test]
+async fn a_page_on_the_download_link_is_an_outage_with_a_login_that_cannot_be_decoded() {
+    let page = ("/api/v1/database/download".to_owned(), Route::ok("<html>"));
+    let stub = Stub::start([page]).await;
+    let base = stub.base_url.replace("//", "//%E9:pw@");
+    let client = stub.client().base_url(base).api_key("key").retries(0).build().expect("build");
+
+    let outcome = client.database().download_url("bogon_ip_v1", DatabaseFormat::Csvgz).await;
+
+    let err = outcome.expect_err("a page");
+    assert_eq!(err.kind(), ErrorKind::ServerError, "{err}");
+}
