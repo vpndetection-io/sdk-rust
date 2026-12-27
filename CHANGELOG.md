@@ -2,6 +2,17 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.3.2 - 2026-12-27
+
+### Fixes
+
+- Middleware: say when a lookup's 404 means the base URL is wrong ([`33ab91a`](https://github.com/vpndetection-io/sdk-rust/commit/33ab91a43a88763d38cbfe4b26c7cbf62fd1b938))
+- Keep a batch entry's error from repeating the address it was asked about ([`edf7f88`](https://github.com/vpndetection-io/sdk-rust/commit/edf7f88d70a7e712fd513fdd5b059a1c2128c43b))
+- Keep a login written into the base URL out of what the client prints ([`c66f08f`](https://github.com/vpndetection-io/sdk-rust/commit/c66f08fc62e6ad862ce5019076a0d248957fe435))
+- Send a base URL's login in place of the API key, not beside it ([`fc5856a`](https://github.com/vpndetection-io/sdk-rust/commit/fc5856af1d67bbb631b5e7535645c9cf161fb955))
+- Refuse a null in a database answer as one the client cannot read ([`e306297`](https://github.com/vpndetection-io/sdk-rust/commit/e306297c4771acfa481b12d1c024ad2a5b642533))
+- Middleware: recognize 4 more crawlers ([`83009e9`](https://github.com/vpndetection-io/sdk-rust/commit/83009e9a4c489b3223b9d5f20dda3e61ad131dba))
+
 ## 7.3.1 - 2026-12-26
 
 ### Fixes
