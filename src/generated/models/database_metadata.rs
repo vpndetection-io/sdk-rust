@@ -18,7 +18,12 @@ pub struct DatabaseMetadata {
     #[serde(rename = "id")]
     pub id: String,
     /// How often a new build comes out, such as `daily`.
-    #[serde(rename = "update_freq", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "update_freq",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub update_freq: Option<String>,
     /// The day the build was made.
     #[serde(rename = "updated", deserialize_with = "crate::dates::date")]
@@ -38,13 +43,28 @@ pub struct DatabaseMetadata {
     )]
     pub sample: Option<std::collections::HashMap<String, Vec<serde_json::Value>>>,
     /// The size of each format's file in bytes, keyed by `csvgz` and `mmdb`.
-    #[serde(rename = "size", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "size",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub size: Option<std::collections::HashMap<String, i64>>,
     /// The size of each file of the free sample in bytes, keyed by `csvgz` and `mmdb`, for a database that has one.
-    #[serde(rename = "sample_size", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "sample_size",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub sample_size: Option<std::collections::HashMap<String, i64>>,
     /// How many rows the free sample has.
-    #[serde(rename = "sample_entries", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "sample_entries",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub sample_entries: Option<i32>,
 }
 

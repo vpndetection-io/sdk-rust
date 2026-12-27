@@ -2034,6 +2034,67 @@ async fn a_null_inside_a_detail_object_is_an_answer_the_client_cannot_read() {
     assert!(answered.is_empty(), "{} of {} answered: {answered:#?}", answered.len(), cases.len());
 }
 
+/// A member of a database answer may be left out and is never `null`, so one
+/// that is `null` is an answer the client cannot read. Through 7.3.1 it read as
+/// left out.
+#[tokio::test]
+async fn a_null_in_a_database_answer_is_a_retried_server_error() {
+    const METADATA: &str = "/api/v1/database/metadata";
+    const LIST: &str = "/api/v1/database/list";
+    let meta = |member: &str| {
+        format!(r#"{{"id":"vpn_ip_v1","updated":"2026-10-20","entries":1,"schema":{{}},{member}}}"#)
+    };
+    let version =
+        |member: &str| format!(r#"{{"id":"vpn_ip_v1","version":1,"formats":[],{member}}}"#);
+    let listed = |member: &str| {
+        family("2026-10-20T00:00:00Z")
+            .replace(r#""versions":[]"#, &format!(r#""versions":[{}]"#, version(member)))
+    };
+    let column = r#""schema":{"csvgz":[{"name":"ip","type":"string","description":null}]}"#;
+    let cases = [
+        (METADATA, meta(r#""update_freq":null"#)),
+        (METADATA, meta(r#""size":null"#)),
+        (METADATA, meta(r#""sample":null"#)),
+        (METADATA, meta(r#""sample_size":null"#)),
+        (METADATA, meta(r#""sample_entries":null"#)),
+        (METADATA, meta("\"entries\":1").replace(r#""schema":{},"entries":1"#, column)),
+        (LIST, listed(r#""summary":null"#)),
+        (LIST, listed(r#""sample_formats":null"#)),
+    ];
+    let mut answered = Vec::new();
+    for (path, body) in cases {
+        let stub = Stub::start([(path.to_owned(), Route::ok(body.clone()))]).await;
+        let client = stub.client().api_key("key").retries(1).build().expect("build");
+        let failed = match path {
+            METADATA => client.database().metadata("vpn_ip_v1").await.err(),
+            _ => client.database().list().await.err(),
+        };
+        let Some(err) = failed else {
+            answered.push(body);
+            continue;
+        };
+        assert_eq!(err.kind(), ErrorKind::ServerError, "{body}: {err}");
+        assert_eq!(err.status(), Some(200), "{body}: {err}");
+        assert_eq!(stub.count(), 2, "{body}: retried like any unreadable answer");
+    }
+    assert!(answered.is_empty(), "read as left out: {answered:#?}");
+
+    // Left out, each still reads.
+    let stub = Stub::start([
+        (
+            METADATA.to_owned(),
+            Route::ok(
+                r#"{"id":"vpn_ip_v1","updated":"2026-10-20","entries":1,"schema":{"csvgz":[{"name":"ip","type":"string"}]}}"#,
+            ),
+        ),
+        (LIST.to_owned(), Route::ok(listed(r#""summary":"s""#))),
+    ])
+    .await;
+    let client = stub.client().api_key("key").build().expect("build");
+    assert!(client.database().metadata("vpn_ip_v1").await.expect("metadata").sample.is_none());
+    assert!(client.database().list().await.expect("list")[0].versions[0].sample_formats.is_none());
+}
+
 /// A batch sends what it is given, and an entry the answer leaves out or garbles
 /// is named by its key alone: the text may be a visitor's.
 #[tokio::test]

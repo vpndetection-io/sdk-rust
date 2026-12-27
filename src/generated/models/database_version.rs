@@ -21,13 +21,23 @@ pub struct DatabaseVersion {
     #[serde(rename = "version")]
     pub version: i32,
     /// What this version holds, in a sentence.
-    #[serde(rename = "summary", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "summary",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub summary: Option<String>,
     /// The formats it is built in, each with the size of its file.
     #[serde(rename = "formats")]
     pub formats: Vec<models::DatabaseFormatSize>,
     /// The formats its free sample comes in, which the console has. Empty when there is no sample.
-    #[serde(rename = "sample_formats", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "sample_formats",
+        default,
+        deserialize_with = "crate::held::not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub sample_formats: Option<Vec<models::DatabaseFormat>>,
 }
 

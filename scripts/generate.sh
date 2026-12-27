@@ -185,6 +185,21 @@ for model in lookup_response $details; do
     fi
 done
 
+# A database answer's optional members are left out and never `null` either:
+# metadata's, its columns' and a listed version's each read through src/held.rs
+# (through 7.3.1 a `null` there read as left out). One in another shape stops the
+# script.
+for model in database_metadata database_metadata_column database_version; do
+    file="src/generated/models/$model.rs"
+    perl -0777 -pi -e '
+        s/(#\[serde\(rename = "\w+",) (skip_serializing_if = "Option::is_none"\)\]\s+pub (?:r#)?\w+: Option<)/$1 default, deserialize_with = "crate::held::not_null", $2/g;
+    ' "$file"
+    if perl -0777 -ne 'while (/(#\[serde\((?:[^\]]|\n)*?\)\])\s+pub (?:r#)?\w+: Option</g) { print "$1\n" unless $1 =~ /crate::(held|objects)::/ }' "$file" | grep . ; then
+        echo "a member above, in $file, reads a null as left out: teach this script its shape" >&2
+        exit 1
+    fi
+done
+
 # A closed vocabulary in an ANSWER is the API's to extend, and an exhaustive
 # enum failed the whole call on a value it was not built with (5.14.0). Each
 # generated enum is opened: `#[non_exhaustive]`, no `Copy`, and a last variant,
