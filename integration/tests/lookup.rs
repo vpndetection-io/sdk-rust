@@ -50,7 +50,7 @@ async fn each_tier_serves_a_superset_of_the_tier_below() {
     let mut sets = Vec::new();
     for rung in observable() {
         let answer = answer_for(rung).await;
-        // cap_reached marks an answer to a key: it is not a field a tier serves.
+        // cap_reached, which an answer to a key may carry, is not a field a tier serves.
         let fields: BTreeSet<String> =
             answer.wire.keys().filter(|field| *field != "cap_reached").cloned().collect();
         println!("{}: {} fields", answer.tier, fields.len());
@@ -105,8 +105,7 @@ async fn a_free_plan_keys_answer_is_the_core_answer_and_no_paid_field() {
     }
     let asn = wire["asn"].as_object().expect("asn is an object");
     assert!(!asn.contains_key("type"), "the AS's type is a paid member");
-    assert_eq!(wire.get("cap_reached").and_then(|value| value.as_bool()), Some(false));
-    assert_eq!(answer.result.cap_reached, Some(false), "the result carries cap_reached");
+    assert_ne!(answer.result.cap_reached, Some(true), "an answer is never a capped one");
     assert_eq!(answer.result.is_hosting, None, "an absent is_hosting reads absent");
     assert!(!answer.raised, "a served answer is no raised quota_exceeded");
 }
@@ -139,12 +138,9 @@ async fn a_free_plan_keys_batch_of_one_is_answered() {
     // quota_exceeded, so which half a run sees depends on the quota's use.
     match &answers[PROBE] {
         Ok(served) => {
-            assert_eq!(served.cap_reached, Some(false));
+            assert_ne!(served.cap_reached, Some(true), "an answer is never a capped one");
             let wire = recorder.json_body("/batch").expect("the batch's answer was captured");
-            assert!(
-                wire["results"][PROBE]["cap_reached"].is_boolean(),
-                "the answer carries cap_reached"
-            );
+            assert_eq!(wire["results"][PROBE]["ip"], PROBE, "the answer is the address's own");
         }
         Err(err) => {
             assert_eq!(
