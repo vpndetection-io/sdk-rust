@@ -1266,3 +1266,26 @@ fn a_condition_of_entries_that_name_nothing_is_refused_when_it_is_built() {
         assert!(err.to_string().contains("constrains nothing"), "{shown}: {err}");
     }
 }
+
+/// A base URL answering 404 is said on the error level, and a zone is free text a
+/// visitor may write, sent with the address, so its 404 says nothing of the base
+/// URL.
+#[tokio::test]
+async fn a_zoned_addresss_404_is_not_taken_for_a_wrong_base_url() {
+    const ZONED: &str = "2606:4700:4700::1111%x/y";
+    let missing = || Route::json(404, r#"{"error":"not found"}"#);
+    let stub =
+        Stub::start([(format!("/{ZONED}"), missing()), (format!("/{PUBLIC_IP}"), missing())]).await;
+    let (errors, on_error) = warnings();
+    let core = serving(&stub, Options::new().on_error(on_error)).await;
+
+    let found = Req::from(ZONED).evaluate(&core).await.expect("evaluate");
+    assert_eq!(found.error.expect("failed").status(), Some(404));
+    assert!(errors.lock().unwrap().is_empty(), "{:?}", errors.lock().unwrap());
+
+    Req::from(PUBLIC_IP).evaluate(&core).await.expect("evaluate");
+    let errors = errors.lock().unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("bad_request (HTTP 404)"), "{}", errors[0]);
+    assert!(!errors[0].contains(PUBLIC_IP) && !errors[0].contains(&stub.base_url), "{}", errors[0]);
+}

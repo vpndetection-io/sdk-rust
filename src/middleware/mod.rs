@@ -99,7 +99,8 @@ pub type Warn = Arc<dyn Fn(&str) + Send + Sync>;
 /// as the same kind of line: `unauthorized` and `forbidden` as an error,
 /// `network`, `server_error` and `rate_limited` as a warning
 /// ([`Options::on_warn`]), each at most once a minute. A `bad_request` is not
-/// logged, since a visitor can cause one.
+/// logged, since a visitor can cause one, but for a `404`: the API answers no
+/// address with one, so the base URL names no lookup API, which is an error.
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct Options {
@@ -153,9 +154,10 @@ pub struct Options {
     pub on_warn: Option<Warn>,
 
     /// Where an error goes: a lookup that raised `quota_exceeded` (a spent
-    /// quota or a capped answer), and one whose key was refused (`unauthorized`,
-    /// `forbidden`), each at most once a minute per middleware. Defaults to
-    /// `eprintln!`.
+    /// quota or a capped answer), one whose key was refused (`unauthorized`,
+    /// `forbidden`), and one answered `404`, a base URL that names no lookup
+    /// API. The spent quota's line is said at most once a minute per middleware,
+    /// and the other two share a once-a-minute clock. Defaults to `eprintln!`.
     pub on_error: Option<Warn>,
 }
 
@@ -398,7 +400,7 @@ impl Core {
         let served = match self.client.lookup_served(&ip, lookup).await {
             Ok(served) => served,
             Err(error) => {
-                self.log_failed_lookup(Instant::now(), &error);
+                self.log_failed_lookup(Instant::now(), &ip, &error);
                 return Ok(Lookup {
                     blocked: self.fail_closed,
                     ip: Some(ip),
@@ -484,11 +486,23 @@ impl Core {
     /// a refused key as an error, a failure that passes by itself as a warning,
     /// each on a clock of its own, at most once a minute. The lines of the last
     /// two name the kind and hold no text of the answer or of the request. A bad
-    /// request is a visitor's to cause, so it is told nowhere.
-    fn log_failed_lookup(&self, now: Instant, error: &Error) {
+    /// request is a visitor's to cause, so it is told nowhere, but for a 404.
+    fn log_failed_lookup(&self, now: Instant, ip: &str, error: &Error) {
         let kind = error.kind();
         match kind {
             ErrorKind::QuotaExceeded => self.log_quota_exceeded(now, error),
+            // The API answers no address with a 404, so this is a base URL that
+            // names no lookup API. A zoned address is sent with its zone, free
+            // text a visitor may write, and a gateway may answer that path 404.
+            ErrorKind::BadRequest if error.status() == Some(404) && !ip.contains('%') => {
+                if due(&self.key_logged, now) {
+                    self.log_error(&format!(
+                        "a lookup failed as {kind} (HTTP 404): the base URL names no lookup API, \
+                         so check it. While it lasts, {}.",
+                        self.outcome()
+                    ));
+                }
+            }
             ErrorKind::Unauthorized | ErrorKind::Forbidden => {
                 if due(&self.key_logged, now) {
                     self.log_error(&format!(

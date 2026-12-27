@@ -110,7 +110,7 @@ fn a_quota_exceeded_is_logged_once_a_minute() {
 
 /// A refused key, a passing failure and a spent quota are each told once a
 /// minute on a clock of their own, so one never silences another, and a bad
-/// request, which a visitor can cause, is told nowhere.
+/// request with no 404, which a visitor can cause, is told nowhere.
 #[test]
 fn each_kind_of_failed_lookup_has_a_minute_of_its_own() {
     let lines = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -135,7 +135,7 @@ fn each_kind_of_failed_lookup_has_a_minute_of_its_own() {
             ErrorKind::BadRequest,
             ErrorKind::QuotaExceeded,
         ] {
-            core.log_failed_lookup(now, &failed(kind));
+            core.log_failed_lookup(now, "1.1.1.1", &failed(kind));
         }
     }
 
