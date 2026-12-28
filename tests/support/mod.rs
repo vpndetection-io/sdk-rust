@@ -101,6 +101,8 @@ struct State {
     routes: HashMap<String, Route>,
     sequences: HashMap<String, VecDeque<Route>>,
     calls: Vec<Call>,
+    /// The longest body `/batch` reads, past which it answers 413.
+    body_limit: Option<usize>,
     in_flight: usize,
     peak: usize,
 }
@@ -167,6 +169,11 @@ impl Stub {
         self.state.lock().unwrap().sequences.insert(path.into(), routes.into_iter().collect());
     }
 
+    /// Refuses a `/batch` body longer than `bytes` whole, as the API does.
+    pub fn limit_batch_body(&self, bytes: usize) {
+        self.state.lock().unwrap().body_limit = Some(bytes);
+    }
+
     pub fn client(&self) -> ClientBuilder {
         Client::builder().base_url(&self.base_url)
     }
@@ -214,6 +221,8 @@ async fn serve(
         state.peak = state.peak.max(state.in_flight);
         if let Some(queue) = state.sequences.get_mut(&path) {
             Some(queue.pop_front().unwrap_or_else(|| Route::json(599, r#"{"stub":"exhausted"}"#)))
+        } else if path == "/batch" && state.body_limit.is_some_and(|limit| body.len() > limit) {
+            Some(Route::json(413, r#"{"error":"request body too large"}"#))
         } else if path == "/batch" {
             Some(batch_route(&state.routes, &body))
         } else {

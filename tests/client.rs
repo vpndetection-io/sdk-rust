@@ -127,6 +127,66 @@ async fn a_batch_of_any_size_is_chunked_rather_than_refused() {
     }
 }
 
+/// The longest body `POST /batch` reads; one byte more is refused whole.
+const BODY_LIMIT: usize = 3_145_728;
+
+/// A chunk is cut by its bytes as well as its count, so over-long lines never
+/// fail the good addresses sent with them.
+#[tokio::test]
+async fn long_lines_in_a_batch_never_fail_the_addresses_sent_with_them() {
+    let good: Vec<String> =
+        (0..600).map(|i| format!("45.83.{}.{}", i / 200, i % 200 + 1)).collect();
+    let junk = (0..400).map(|i| format!("{i:03}{}", "x".repeat(8_997)));
+    let refs: Vec<&str> = good.iter().map(String::as_str).collect();
+    let stub = Stub::start(Stub::ok_routes(&refs)).await;
+    stub.limit_batch_body(BODY_LIMIT);
+    let client = stub.client().retries(0).build().expect("build");
+    let input: Vec<String> = good.iter().cloned().chain(junk).collect();
+
+    let got = client.lookup_batch(&input, BatchOptions::new()).await;
+
+    assert_eq!(got.keys().cloned().collect::<Vec<_>>(), input, "the order as asked");
+    let failed = good.iter().filter(|ip| got[ip.as_str()].is_err()).count();
+    assert_eq!(failed, 0, "good addresses failed");
+    let longest = stub.requests().iter().map(|call| call.body.len()).max().expect("a call");
+    assert!(longest <= BODY_LIMIT, "a body of {longest} bytes");
+}
+
+/// An entry too long to fit alone is sent alone, and the 413 is its own error.
+#[tokio::test]
+async fn an_entry_too_long_for_any_request_fails_alone() {
+    let stub = Stub::start(Stub::ok_routes(&["45.83.91.1", "45.83.91.2"])).await;
+    stub.limit_batch_body(BODY_LIMIT);
+    let client = stub.client().retries(2).build().expect("build");
+    let long = "x".repeat(BODY_LIMIT + 1);
+
+    let got =
+        client.lookup_batch(["45.83.91.1", long.as_str(), "45.83.91.2"], BatchOptions::new()).await;
+
+    assert!(got["45.83.91.1"].is_ok() && got["45.83.91.2"].is_ok());
+    let err = got[long.as_str()].as_ref().expect_err("too long for any request");
+    assert_eq!((err.status(), err.kind()), (Some(413), ErrorKind::BadRequest), "{err}");
+    assert_eq!(stub.count(), 2, "one request for the long line and one for the rest");
+}
+
+/// An agent counts against the body as it is written: a control character is
+/// six bytes of JSON.
+#[tokio::test]
+async fn a_batch_counts_its_agents_as_json_writes_them() {
+    let good: Vec<String> = (1..=200).map(|i| format!("45.83.91.{i}")).collect();
+    let refs: Vec<&str> = good.iter().map(String::as_str).collect();
+    let stub = Stub::start(Stub::ok_routes(&refs)).await;
+    stub.limit_batch_body(BODY_LIMIT);
+    let client = stub.client().retries(0).build().expect("build");
+    let agents = good.iter().map(|ip| (ip.clone(), "\u{1}".repeat(3_000)));
+
+    let got = client.lookup_batch(&good, BatchOptions::new().user_agents(agents)).await;
+
+    assert_eq!(got.values().filter(|answer| answer.is_err()).count(), 0);
+    let longest = stub.requests().iter().map(|call| call.body.len()).max().expect("a call");
+    assert!(longest <= BODY_LIMIT, "a body of {longest} bytes");
+}
+
 #[tokio::test]
 async fn retries_are_configurable_per_call() {
     let stub =
