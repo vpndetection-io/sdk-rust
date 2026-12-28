@@ -1373,6 +1373,42 @@ async fn an_empty_location_is_a_retried_server_error() {
     assert!(!scratch.exists(), "a refused download left a file");
 }
 
+/// A `Location` that is no whole `http(s)` URL is no link anyone can fetch, and
+/// the error does not print it: a link's query is its signature.
+#[tokio::test]
+async fn a_location_that_is_no_whole_url_is_a_retried_server_error() {
+    const LOCATIONS: [&str; 8] = [
+        "/dl/x?sig=topsecret",
+        "//host.example/x?sig=topsecret",
+        "topsecret",
+        "ftp://host.example/topsecret",
+        "http:topsecret",
+        "https:///topsecret",
+        "https://?sig=topsecret",
+        "file:///topsecret",
+    ];
+    // Each case waits out two backoffs, so they run side by side.
+    let mut cases = tokio::task::JoinSet::new();
+    for location in LOCATIONS {
+        cases.spawn(async move {
+            let route = Route::json(302, "").header("Location", location);
+            let stub = Stub::start([("/api/v1/database/download".to_owned(), route)]).await;
+            let client = stub.client().api_key("key").retries(2).build().expect("build");
+
+            let got = client.database().download_url("vpn_ip_v1", DatabaseFormat::Mmdb).await;
+
+            let Err(err) = got else { panic!("{location}: handed back {got:?}") };
+            assert_eq!(err.kind(), ErrorKind::ServerError, "{location}: {err}");
+            assert_eq!(err.status(), Some(302), "{location}");
+            assert_eq!(stub.count(), 3, "{location}: retried like an outage");
+            assert!(!format!("{err} {err:?}").contains("topsecret"), "{location}: {err}");
+        });
+    }
+    while let Some(case) = cases.join_next().await {
+        case.expect("case");
+    }
+}
+
 /// A format read off an answer is handed to a download by reference, now that
 /// the enum carries a value and is no longer `Copy`.
 #[tokio::test]

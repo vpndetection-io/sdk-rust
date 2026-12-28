@@ -130,15 +130,18 @@ impl Transport {
             .headers()
             .get(reqwest::header::LOCATION)
             .and_then(|v| v.to_str().ok())
-            // An empty one names no file, and is refused as a missing one is.
-            .filter(|v| !v.is_empty())
             .map(str::to_owned);
 
         match (status, location) {
-            (300..400, Some(location)) => Ok(location),
-            (300..400, None) => Err(Error::Api {
+            (300..400, Some(location)) if is_whole_url(&location) => Ok(location),
+            (300..400, location) => Err(Error::Api {
                 kind: ErrorKind::ServerError,
-                message: "the redirect named no Location".to_owned(),
+                // Never with the link: its query is its signature.
+                message: match location.as_deref() {
+                    None | Some("") => "the redirect named no Location",
+                    Some(_) => "the redirect's Location is no whole http(s) URL",
+                }
+                .to_owned(),
                 status,
                 retry_after: None,
             }),
@@ -262,6 +265,16 @@ impl Transport {
         }
         Ok(request.send().await?)
     }
+}
+
+/// Whether `location` is a whole `http(s)://host...` URL. A URL parser alone
+/// also takes `http:x` and `https:///x` as naming a host.
+fn is_whole_url(location: &str) -> bool {
+    location.split_once("://").is_some_and(|(scheme, rest)| {
+        (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+            && !rest.starts_with(['/', '\\'])
+            && reqwest::Url::parse(location).is_ok_and(|url| url.has_host())
+    })
 }
 
 /// A response read whole, for a caller that classifies it itself. Reading the
