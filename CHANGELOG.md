@@ -2,6 +2,19 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.4.0 - 2026-12-28
+
+### Features
+
+- Read how a residential or mobile proxy matched: address or block ([`d6e7c34`](https://github.com/vpndetection-io/sdk-rust/commit/d6e7c3405cd11acad6030ff77ba48bd2117dc388))
+
+### Fixes
+
+- Keep over-long batch lines from failing the addresses sent with them ([`e0ca106`](https://github.com/vpndetection-io/sdk-rust/commit/e0ca106a7ff41f6ef293a8065daa0de1135ff632))
+- Send the API key, not a login in the base URL, when both are set ([`f87f264`](https://github.com/vpndetection-io/sdk-rust/commit/f87f2648f3e639fd601940736989d923e4a0e0f2))
+- Never hand back a download link that is no whole http(s) URL ([`ef7228e`](https://github.com/vpndetection-io/sdk-rust/commit/ef7228eaba359341ee36f380352f1a837a04d9d4))
+- Middleware: recognize five more crawlers ([`3feda5a`](https://github.com/vpndetection-io/sdk-rust/commit/3feda5a7a02d0aae8b1fc6f1199c8d3e86435e8c))
+
 ## 7.3.2 - 2026-12-27
 
 ### Fixes
