@@ -18,9 +18,11 @@ use crate::error::{Error, ErrorKind, kind_for_status};
 pub(crate) struct Transport {
     http: reqwest::Client,
     base_url: String,
+    /// Where the OAuth requests go, which never carry the key: the base URL as
+    /// written, its login and all.
+    keyless_url: String,
     /// `Bearer <key>`, built once from the key's UTF-8 bytes and marked
-    /// sensitive; `None` adds no `Authorization`, with no key or with a login in
-    /// the base URL.
+    /// sensitive; `None`, with no key, adds no `Authorization`.
     authorization: Option<HeaderValue>,
 }
 
@@ -37,7 +39,7 @@ impl std::fmt::Debug for Transport {
 }
 
 /// `url` without a user and password written into it, for what is printed or
-/// handed to a visitor's browser. The requests keep them.
+/// handed to a visitor's browser, and for the requests that carry a key.
 pub(crate) fn without_userinfo(url: &str) -> Cow<'_, str> {
     match reqwest::Url::parse(url) {
         Ok(mut parsed) if !parsed.username().is_empty() || parsed.password().is_some() => {
@@ -57,14 +59,14 @@ impl Transport {
         authorization: Option<HeaderValue>,
     ) -> Self {
         // reqwest makes a Basic header from a login in the base URL, and the
-        // key's would go beside it, so the login goes in the key's place. reqwest
-        // itself is asked, since it makes none from a login it cannot decode.
-        let login = http
-            .get(&base_url)
-            .build()
-            .is_ok_and(|request| request.headers().contains_key(AUTHORIZATION));
-        let authorization = authorization.filter(|_| !login);
-        Self { http, base_url, authorization }
+        // key's would go beside it, so with a key the login is left off every
+        // request that carries it.
+        let keyless_url = base_url.clone();
+        let base_url = match authorization {
+            Some(_) => without_userinfo(&base_url).into_owned(),
+            None => base_url,
+        };
+        Self { http, base_url, keyless_url, authorization }
     }
 
     /// What every path is appended to, with no trailing `/`.
@@ -208,7 +210,7 @@ impl Transport {
     /// for it, and handing a credential to a request that does not need one
     /// only widens where it can leak.
     pub(crate) async fn get_keyless(&self, path: &str, timeout: Duration) -> Result<Answer, Error> {
-        let url = format!("{}{}", self.base_url, path);
+        let url = format!("{}{}", self.keyless_url, path);
         Answer::read(self.http.get(url).timeout(timeout).send().await?).await
     }
 
@@ -222,7 +224,7 @@ impl Transport {
         form: &[(&str, &str)],
         timeout: Duration,
     ) -> Result<Answer, Error> {
-        let url = format!("{}{}", self.base_url, path);
+        let url = format!("{}{}", self.keyless_url, path);
         Answer::read(self.http.post(url).form(form).timeout(timeout).send().await?).await
     }
 
@@ -234,7 +236,7 @@ impl Transport {
         body: String,
         timeout: Duration,
     ) -> Result<Answer, Error> {
-        let url = format!("{}{}", self.base_url, path);
+        let url = format!("{}{}", self.keyless_url, path);
         let request = self
             .http
             .post(url)
