@@ -115,6 +115,7 @@ pub use oauth::{
 // formats compare against the same type instead of a parallel one.
 pub use generated::models::download::Outcome as DownloadOutcome;
 pub use generated::models::ispproxy_detail::Confidence as IspproxyConfidence;
+pub use generated::models::proxy_detail::Match as ProxyMatch;
 pub use generated::models::{
     BotDetail, ClassDetail, Database, DatabaseFormatSize, DatabaseMetadata, DatabaseMetadataColumn,
     DatabaseVersion, DbChecksums, Download, IspproxyDetail, LookupResponse, ProxyDetail,

@@ -91,6 +91,8 @@ let service = result.vpn.as_deref().and_then(|vpn| vpn.provider_name.as_deref())
 
 That is `Some("NordVPN")` on a [plan that names the service](https://vpndetection.io/pricing?utm_source=readme&utm_medium=referral&utm_campaign=sdk-rust), and `Some("")` for a VPN nobody can put a name to. Go by `is_vpn` when you decide, and keep the name for your notes.
 
+The `resproxy` and `mobproxy` objects also say how the address matched, in `r#match` (written so because `match` is a Rust keyword). `ProxyMatch::Address` is this very address, and `ProxyMatch::Block` is another one in the same home's or phone's IPv6 /64, which is weaker evidence, so ask for more before you refuse on it.
+
 ## Two builds that can't reach the API
 
 **A slim image has no root certificates.** In `debian:trixie-slim`, `build()` fails with `No CA certificates were loaded from the system`. Install `ca-certificates` in the image. You'll see this one, because the program stops as it starts.

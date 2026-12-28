@@ -213,9 +213,9 @@ pub const MEMBERS: [(&str, Detail); 16] = [
             optional: &[],
         },
     ),
-    ("resproxy", Detail { required: PROXY_KEYS, optional: &[] }),
+    ("resproxy", Detail { required: PROXY_KEYS, optional: &["match"] }),
     ("dcproxy", Detail { required: PROXY_KEYS, optional: &[] }),
-    ("mobproxy", Detail { required: PROXY_KEYS, optional: &[] }),
+    ("mobproxy", Detail { required: PROXY_KEYS, optional: &["match"] }),
     ("ispproxy", Detail { required: ISPPROXY_KEYS, optional: &[] }),
     (
         "carrier",

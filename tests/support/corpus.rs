@@ -174,6 +174,8 @@ pub struct LookupExpect {
     pub empty_present: Vec<String>,
     pub vpn: Option<Value>,
     pub hosting: Option<Value>,
+    pub resproxy: Option<Value>,
+    pub mobproxy: Option<Value>,
     pub dcproxy: Option<Value>,
     pub ispproxy: Option<Value>,
     pub pubproxy: Option<Value>,
@@ -740,6 +742,9 @@ pub struct Vocabulary {
 pub struct VocabularyCase {
     pub name: String,
     pub call: String,
+    /// What a `lookup` case asks about.
+    #[serde(default)]
+    pub target: Option<String>,
     pub answer: Value,
     pub expect: serde_json::Map<String, Value>,
 }

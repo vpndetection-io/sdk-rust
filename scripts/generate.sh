@@ -56,25 +56,21 @@ NAMES="${NAMES},databaseChecksum_200_response=DatabaseChecksumsResponse"
 rm -rf .gen
 mkdir -p .gen/spec
 
-# The generator reads a copy of the pinned spec with four of its changes held
+# The generator reads a copy of the pinned spec with three of its changes held
 # back until a major, so a minor changes no public type: the satellite's `asn`
 # stays the i32 it has been, not the i64 that `format: int64` asks for; the
 # AS's `country` and `rpki_status` stay Option<String>, as they were while the
 # spec left them optional; and the `first_seen` and `last_seen` of the bot, SSH,
 # SMTP, web, DNS resolver and BitTorrent details stay strings, as they were
-# before the spec named them `format: date`. The fourth change goes the other
-# way: the VPN detail's `method`, which the API no longer returns (since
-# 2026-10-20) and the spec still declares deprecated, is cut, so no type carries
-# it. The pin itself stays the published document. Any edit finding nothing to
-# change stops the script, rather than reaching the release unnoticed.
+# before the spec named them `format: date`. The pin itself stays the published
+# document. Any edit finding nothing to change stops the script, rather than
+# reaching the release unnoticed.
 SEEN="BotDetail SshDetail SmtpDetail WebDetail DnsResolverDetail BitTorrentDetail"
 SEEN="$SEEN" perl -0777 -pe '
     s{(\n    SatelliteDetail:\n(?: {6,}[^\n]*\n)*? {8}asn:\n {10}type: integer\n) {10}format: int64\n}{$1}
         or die "the satellite no longer gives its asn format: int64\n";
     s{(\n    Asn:\n(?: {6,}[^\n]*\n)*? {6}required:\n(?: {8}- \w+\n)*?) {8}- country\n {8}- rpki_status\n}{$1}
         or die "the AS no longer requires country and rpki_status\n";
-    s{(\n    VpnDetail:\n(?: {6,}[^\n]*\n)*?) {8}method:\n(?: {10}[^\n]*\n)+}{$1}
-        or die "the VPN detail no longer declares method\n";
     for my $schema (split " ", $ENV{SEEN}) {
         for my $member (qw(first_seen last_seen)) {
             s{(\n    $schema:\n(?: {6,}[^\n]*\n)*? {8}$member:\n {10}type: string\n) {10}format: date\n}{$1}
@@ -102,6 +98,14 @@ mkdir -p src/generated
 cp -R .gen/src/models src/generated/models
 
 rm -rf .gen
+
+# `match` is a Rust keyword, so the generator writes the field `r#match`, as it
+# does `asn.r#type`. Its doc comment says so, for a reader who looks for `match`,
+# and says where it is never served.
+perl -0777 -pi -e '
+    s/\n(    #\[serde\(\s*rename = "match")/\n    \/\/\/\n    \/\/\/ Written `r#match`, since `match` is a Rust keyword. `dcproxy` shares this\n    \/\/\/ type and is never served it, so there it is `None`.\n$1/
+        or die "ProxyDetail has no match member: teach this script its shape\n";
+' src/generated/models/proxy_detail.rs
 
 # Every date member reads through src/dates.rs, which takes only the form the
 # spec's `format` names: chrono's own serde reader is a relaxed one, and took

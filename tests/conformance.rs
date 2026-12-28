@@ -178,6 +178,8 @@ async fn a_lookup_preserves_absent_versus_false_across_every_plan_shape() {
         for (name, want) in [
             ("vpn", &expect.vpn),
             ("hosting", &expect.hosting),
+            ("resproxy", &expect.resproxy),
+            ("mobproxy", &expect.mobproxy),
             ("dcproxy", &expect.dcproxy),
             ("ispproxy", &expect.ispproxy),
             ("pubproxy", &expect.pubproxy),
@@ -584,8 +586,8 @@ async fn caching_can_be_turned_off() {
 
 /// A closed vocabulary in an ANSWER is the API's to extend, so every case's
 /// value comes back as served: the plan's name and a tier no published list
-/// holds, a database's standing, license type and format, and a download's
-/// outcome. Each answer is read through its typed result, rendered back to its
+/// holds, a database's standing, license type and format, a download's outcome
+/// and how a proxy matched. Each answer is read through its typed result, rendered back to its
 /// wire names, and walked along the case's path.
 #[tokio::test]
 async fn every_vocabulary_value_comes_back_as_served() {
@@ -593,16 +595,19 @@ async fn every_vocabulary_value_comes_back_as_served() {
     let mut calls = std::collections::BTreeSet::new();
     for case in &data.vocabulary.cases {
         calls.insert(case.call.as_str());
+        let target = case.target.as_deref().unwrap_or_default();
         let path = match case.call.as_str() {
-            "myEntitlement" => "/api/v1/entitlement",
-            "listDatabases" => "/api/v1/database/list",
-            "listDownloads" => "/api/v1/database/downloads",
+            "lookup" => format!("/{target}"),
+            "myEntitlement" => "/api/v1/entitlement".to_owned(),
+            "listDatabases" => "/api/v1/database/list".to_owned(),
+            "listDownloads" => "/api/v1/database/downloads".to_owned(),
             other => panic!("{}: no call for {other}", case.name),
         };
         let route = Route::ok(case.answer.to_string());
-        let stub = Stub::start([(path.to_string(), route)]).await;
+        let stub = Stub::start([(path, route)]).await;
         let client = stub.client().retries(0).build().expect("build");
         let read = match case.call.as_str() {
+            "lookup" => client.lookup(target).await.map(|result| json!(result.answer)),
             "myEntitlement" => client.my_entitlement().await.map(|ent| json!(ent)),
             "listDatabases" => {
                 client.database().list().await.map(|list| json!({"databases": list}))
@@ -620,7 +625,7 @@ async fn every_vocabulary_value_comes_back_as_served() {
     }
     assert_eq!(
         calls.into_iter().collect::<Vec<_>>(),
-        ["listDatabases", "listDownloads", "myEntitlement"],
+        ["listDatabases", "listDownloads", "lookup", "myEntitlement"],
         "the corpus's vocabulary cases moved to a call this suite does not make"
     );
 }
