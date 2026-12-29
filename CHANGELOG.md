@@ -2,7 +2,19 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.4.1 - 2026-12-29
+
+### Fixes
+
+- Refuse a base URL with an unencoded @ past its host ([`8abf6b5`](https://github.com/vpndetection-io/sdk-rust/commit/8abf6b516e0339ee9f4ee1608927099c7b7726d5))
+- Middleware: read an address a proxy wrote with its port ([`6995e46`](https://github.com/vpndetection-io/sdk-rust/commit/6995e46e3e828cda6459dcd58298bd2f91eb38d4))
+- Middleware: recognize three more crawlers ([`cb21e53`](https://github.com/vpndetection-io/sdk-rust/commit/cb21e53960875f7d0fc98c72cbf5a78d8a7492b2))
+
 ## 7.4.0 - 2026-12-28
+
+### Breaking changes
+
+- A `ProxyDetail` written out member by member, or destructured without `..`, no longer compiles until it names the new `r#match` ([`d6e7c34`](https://github.com/vpndetection-io/sdk-rust/commit/d6e7c3405cd11acad6030ff77ba48bd2117dc388))
 
 ### Features
 
