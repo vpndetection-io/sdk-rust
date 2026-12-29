@@ -31,6 +31,8 @@ pub struct Corpus {
     pub crawler_agents: CrawlerAgents,
     pub oauth: Oauth,
     pub vocabulary: Vocabulary,
+    #[serde(rename = "baseUrlLogin")]
+    pub base_url_login: BaseUrlLogin,
     #[serde(rename = "notAddresses")]
     pub not_addresses: NotAddresses,
     #[serde(rename = "retryAfter")]
@@ -326,6 +328,15 @@ pub struct ForwardedPrivate {
     pub names: String,
     pub requests: usize,
     pub warnings: usize,
+}
+
+/// Base URLs whose password ends the host early, and ones that only look it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BaseUrlLogin {
+    pub why: String,
+    pub refused: Vec<String>,
+    pub accepted: Vec<String>,
 }
 
 /// Lookups that fail, and what each one is logged as.

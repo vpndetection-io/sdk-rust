@@ -1458,6 +1458,51 @@ fn the_builder_rejects_unusable_options() {
     assert!(Client::builder().base_url("/relative").build().is_err());
 }
 
+/// A raw `/`, `?` or `#` in a password ends the host there, so
+/// `https://alice:123/456@api.vpndetection.io` names the host `alice`, and the
+/// key went to it.
+#[test]
+fn corpus_a_base_url_whose_password_ends_the_host_early_is_refused() {
+    let section = support::corpus::load().base_url_login;
+    // The same mistake in the other spellings a URL parser reads.
+    let also = [
+        r"https://alice:123\456@api.vpndetection.io",
+        "https:alice:123/456@api.vpndetection.io",
+        "https:////alice:123/456@api.vpndetection.io",
+        " https:\t//alice:123/456@api.vpndetection.io",
+        "https://alice:123/456\n@api.vpndetection.io",
+        "https://alice:123/456\u{2028}@api.vpndetection.io",
+        "https://alice:123/456@api.vpndetection.io/v1/..",
+        "https://alice:123/x/@localhost:8080",
+        "https://alice:12/3/@gateway/v1",
+        "https://alice:12//@localhost",
+        "https://proxy.example.test/v1/@edge",
+    ];
+    for url in section.refused.iter().map(String::as_str).chain(also) {
+        let err = Client::builder().base_url(url).api_key("secret-key").build().expect_err(url);
+
+        assert_eq!(err.kind(), ErrorKind::BadRequest, "{url}: {}", section.why);
+        let said = format!("{err} {err:?}");
+        assert!(said.contains("%40"), "{url}: {said}");
+        for part in ["alice", "123", "456", "vpndetection.io", "localhost", "gateway", "/v1"] {
+            assert!(!said.contains(part), "{url} is quoted back: {said}");
+        }
+        let printed = format!("{:?}", Client::builder().base_url(url));
+        assert!(!printed.contains("456"), "{url} is printed: {printed}");
+        let options = vpndetection::middleware::Options::new().base_url(url).api_key("secret-key");
+        assert!(vpndetection::middleware::Core::new(options).is_err(), "{url}");
+    }
+    // A login that is percent-encoded leaves the host where it was written, and
+    // the last `@` before the path ends it.
+    let kept = [
+        "https://alice:123%2F456@api.vpndetection.io",
+        "https://alice@example.com:pw@proxy.example.test/v1",
+    ];
+    for url in section.accepted.iter().map(String::as_str).chain(kept) {
+        Client::builder().base_url(url).api_key("secret-key").build().expect(url);
+    }
+}
+
 #[tokio::test]
 async fn an_ipv6_address_survives_the_path_template() {
     let stub = Stub::start([(
