@@ -54,8 +54,8 @@ async fn text_that_is_no_public_address_is_not_remembered() {
         format!("9.9.9.9 {long}"),
         format!("2606:4700:4700::1111%{long}"),
         "::ffff:9.9.9.9%eth0".to_owned(),
-        "9.9.9.9:443".to_owned(),
-        "[2606:4700:4700::1111]".to_owned(),
+        "9.9.9.9:https".to_owned(),
+        "[9.9.9.9]".to_owned(),
         "example.com".to_owned(),
     ] {
         let framework_ip = || Some(ip.clone());
@@ -67,6 +67,30 @@ async fn text_that_is_no_public_address_is_not_remembered() {
     let seen = &core.agents.as_ref().expect("allow_bots").seen;
     seen.run_pending_tasks().await;
     assert_eq!(seen.entry_count(), 0);
+}
+
+/// A proxy writes a new port for each connection, so what an address is
+/// remembered under holds none, or each would earn four more agents.
+#[tokio::test]
+async fn an_address_written_with_its_port_is_remembered_without_it() {
+    let options = Options::new()
+        .allow_bots(true)
+        .base_url("http://127.0.0.1:9")
+        .on_warn(Arc::new(|_: &str| {}));
+    let core = Core::new(options).expect("core");
+    let header = |name: &str| (name == "user-agent").then(|| "Googlebot/2.1".to_owned());
+
+    for ip in ["9.9.9.9:443", "9.9.9.9:51234", "9.9.9.9", "[2606:4700:4700::1111]:443"] {
+        let framework_ip = || Some(ip.to_owned());
+        let view = RequestView { header: &header, framework_ip: &framework_ip };
+        core.evaluate(&view).await.expect("evaluate");
+    }
+
+    let seen = &core.agents.as_ref().expect("allow_bots").seen;
+    seen.run_pending_tasks().await;
+    assert_eq!(seen.entry_count(), 2);
+    assert!(seen.contains_key("9.9.9.9"));
+    assert!(seen.contains_key("2606:4700:4700::1111"));
 }
 
 /// A lookup that raised `quota_exceeded` is logged at most once a minute per
