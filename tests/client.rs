@@ -2524,3 +2524,20 @@ async fn an_array_cannot_stand_in_for_an_answer_or_one_of_its_objects() {
     }
     assert!(accepted.is_empty(), "arrays read as objects in {accepted:?}");
 }
+
+#[tokio::test]
+async fn callers_can_still_read_a_stored_struct_written_as_a_sequence() {
+    // The API always writes an object. A caller's format may use a sequence
+    // of fields, even if the format describes itself as human readable.
+    let saved = r#"{"ip":"8.8.8.8","vpn":["example"]}"#;
+    let read = || {
+        let answer: vpndetection::LookupResponse = serde_json::from_str(saved).expect("stored");
+        assert_eq!(answer.vpn.unwrap().provider.as_deref(), Some("example"));
+    };
+    read();
+    let stub = Stub::start([("/8.8.8.8".to_owned(), Route::ok(saved))]).await;
+    let client = stub.client().no_cache().retries(0).build().expect("build");
+    let err = client.lookup("8.8.8.8").await.expect_err("an array from the API");
+    assert_eq!(err.kind(), ErrorKind::ServerError);
+    read();
+}

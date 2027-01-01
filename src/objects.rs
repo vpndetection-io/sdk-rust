@@ -9,6 +9,7 @@
 //! cannot read, the same retried `server_error` as a member of the wrong type.
 //! The public type stays `serde_json::Value`, so each row is a `Value::Object`.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt;
 use std::marker::PhantomData;
@@ -19,21 +20,42 @@ use serde::de::{DeserializeOwned, Deserializer, MapAccess, Visitor};
 use serde_json::{Map, Value};
 use serde_with::{As, DeserializeAs};
 
+// A caller can store the public models in a format that writes a struct as a
+// sequence, even one that reports is_human_readable(). Require objects only
+// while reading an API response. Parsing is synchronous and never crosses an
+// await. Restore the previous setting even on an error or unwind.
+thread_local! {
+    static READING_ANSWER: Cell<bool> = const { Cell::new(false) };
+}
+
+struct Restore(bool);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        READING_ANSWER.set(self.0);
+    }
+}
+
 /// Read a whole JSON response, including the check for trailing data.
 pub(crate) fn answer<T: DeserializeOwned>(body: &str) -> serde_json::Result<T> {
+    let _restore = Restore(READING_ANSWER.replace(true));
     let mut reader = serde_json::Deserializer::from_str(body);
     let result = object(&mut reader)?;
     reader.end()?;
     Ok(result)
 }
 
+/// Batch entries are decoded separately so one bad row fails only its address.
+pub(crate) fn entry<T: DeserializeOwned>(value: Value) -> serde_json::Result<T> {
+    let _restore = Restore(READING_ANSWER.replace(true));
+    object(value)
+}
+
 /// Require a map before passing its entries to the model's own reader.
 pub(crate) fn object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<T, D::Error> {
-    // A compact format can store a struct as a list of its fields. Models a
-    // caller wrote in such a format still need to read back.
-    if !deserializer.is_human_readable() {
+    if !READING_ANSWER.get() {
         return T::deserialize(deserializer);
     }
     deserializer.deserialize_map(ReadObject(PhantomData))
