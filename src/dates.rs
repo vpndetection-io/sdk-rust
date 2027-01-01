@@ -51,6 +51,24 @@ pub(crate) fn option_date<'de, D: Deserializer<'de>>(
     date(deserializer).map(Some)
 }
 
+/// A required date that can be null, such as a ranking's `through`.
+pub(crate) fn nullable_date<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<NaiveDate>, D::Error> {
+    Option::<String>::deserialize(deserializer)?
+        .map(|value| {
+            parse_date(&value).ok_or_else(|| D::Error::custom(format!("{value:?} is not a date")))
+        })
+        .transpose()
+}
+
+/// A date-time an answer may omit, such as a refusal's `retry_after`.
+pub(crate) fn optional_date_time<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<DateTime<FixedOffset>>, D::Error> {
+    date_time(deserializer).map(Some)
+}
+
 /// A required `format: date` member whose field stays the `String` it was
 /// before the spec named its format, until a major: read as [`date`] reads
 /// one, and kept as served.

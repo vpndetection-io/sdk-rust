@@ -110,10 +110,12 @@ perl -0777 -pi -e '
 # Every date member reads through src/dates.rs, which takes only the form the
 # spec's `format` names: chrono's own serde reader is a relaxed one, and took
 # `2026-10-5` or `+0500` as some date (dates.rs). A date member in a shape
-# these five do not rewrite stops the script, rather than reading through
+# these rules do not rewrite stops the script, rather than reading through
 # chrono unnoticed.
 perl -0777 -pi -e '
     my $dt = qr/chrono::DateTime<chrono::FixedOffset>/;
+    s/(#\[serde\(\s*rename = "\w+",\s*deserialize_with = ")Option::deserialize("\s*\)\]\s+pub \w+: Option<chrono::NaiveDate>,)/${1}crate::dates::nullable_date$2/g;
+    s/(#\[serde\(\s*rename = "\w+",)(\s*skip_serializing_if = "Option::is_none",?\s*\)\]\s+pub \w+: Option<$dt>,)/$1 default, deserialize_with = "crate::dates::optional_date_time",$2/g;
     s/(#\[serde\(\s*rename = "\w+",\s*deserialize_with = ")Option::deserialize("\s*\)\]\s+pub \w+: Option<$dt>,)/${1}crate::dates::option_date_time$2/g;
     s/(#\[serde\(\s*rename = "\w+",\s*default,\s*)with = "::serde_with::rust::double_option"(,\s*skip_serializing_if = "Option::is_none",?\s*\)\]\s+pub \w+: Option<Option<$dt>>,)/${1}deserialize_with = "crate::dates::double_option_date_time", serialize_with = "::serde_with::rust::double_option::serialize"$2/g;
     s/(#\[serde\(\s*rename = "\w+")(\s*\)\]\s+pub \w+: $dt,)/$1, deserialize_with = "crate::dates::date_time"$2/g;
@@ -128,11 +130,20 @@ fi
 # A `type: object` with no properties is generated as serde_json::Value, which
 # takes any JSON at all, so a `sample` row of `1` or `null` came back as the
 # answer (5.9.4). Each one reads through src/objects.rs, and one in another
-# shape stops the script, as a date member does.
+# shape stops the script, as a date member does. A map with additionalProperties
+# set to true already requires an object, and its values can be any JSON.
 perl -0777 -pi -e '
     s/(#\[serde\(rename = "\w+", skip_serializing_if = "Option::is_none")(\)\]\s+pub \w+: Option<std::collections::HashMap<String, Vec<serde_json::Value>>>,)/$1, default, deserialize_with = "crate::objects::option_object_lists"$2/g;
+    s/(#\[serde\(rename = "\w+", skip_serializing_if = "Option::is_none")(\)\]\s+pub \w+: Option<std::collections::HashMap<String, serde_json::Value>>,)/$1, default, deserialize_with = "crate::held::not_null"$2/g;
 ' src/generated/models/*.rs
-if perl -0777 -ne 'while (/(#\[serde\((?:[^\]]|\n)*?\)\])\s+pub \w+: [^\n]*serde_json::Value/g) { print "$1\n" unless $1 =~ /crate::objects::/ }' src/generated/models/*.rs | grep . ; then
+if perl -0777 -ne '
+    while (/(#\[serde\((?:[^\]]|\n)*?\)\])\s+pub \w+: ([^\n]*serde_json::Value[^\n]*),/g) {
+        my ($attr, $type) = ($1, $2);
+        my $map = "std::collections::HashMap<String, serde_json::Value>";
+        next if $type eq $map || ($type eq "Option<$map>" && $attr =~ /crate::held::not_null/);
+        print "$attr\n" unless $attr =~ /crate::objects::/;
+    }
+' src/generated/models/*.rs | grep . ; then
     echo "an object member above reads as any JSON value: teach this script its shape" >&2
     exit 1
 fi
