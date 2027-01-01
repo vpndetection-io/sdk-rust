@@ -126,7 +126,8 @@ pub struct Options {
     /// accessor.
     pub ip_selector: Option<IpSelector>,
 
-    /// What to block on. Leave it empty to only enrich the request.
+    /// What to block on. Leave this unset to only enrich the request.
+    /// An empty list is a configuration error.
     pub block_condition: Option<Conditions>,
 
     /// Block when the lookup itself fails, a capped one included. Our outage

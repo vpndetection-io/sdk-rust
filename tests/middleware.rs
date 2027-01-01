@@ -1408,3 +1408,13 @@ async fn a_zoned_addresss_404_is_not_taken_for_a_wrong_base_url() {
     assert!(errors[0].contains("bad_request (HTTP 404)"), "{}", errors[0]);
     assert!(!errors[0].contains(PUBLIC_IP) && !errors[0].contains(&stub.base_url), "{}", errors[0]);
 }
+
+#[test]
+fn an_empty_block_condition_list_is_refused_but_an_unset_option_is_valid() {
+    Core::new(Options::new().api_key("key")).expect("no block condition");
+    let empty = from_json(&json!([])).expect("an empty list");
+    let Err(error) = Core::new(Options::new().api_key("key").block_condition(empty)) else {
+        panic!("accepted an empty block condition list");
+    };
+    assert!(error.to_string().contains("constrains nothing"), "{error}");
+}

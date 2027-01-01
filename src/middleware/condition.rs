@@ -376,6 +376,13 @@ fn plain_bound_in(value: &Value, path: &str) -> Option<String> {
 /// condition are the opposite mistake: neither can ever hold, so the middleware
 /// would build and block nobody.
 pub(crate) fn validate(conditions: &[Condition]) -> Result<(), ConditionError> {
+    if conditions.is_empty() {
+        return Err(ConditionError(
+            "an empty block condition list constrains nothing and would never block a request. \
+             Leave block_condition unset for lookups without a blocking rule"
+                .into(),
+        ));
+    }
     for one in conditions {
         if let Some(member) = one.0.iter().find(|(_, value)| !comparable(value)).map(|(m, _)| m) {
             return Err(ConditionError(format!(
