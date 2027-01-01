@@ -29,7 +29,7 @@ pub struct DatabaseVersion {
     )]
     pub summary: Option<String>,
     /// The formats it is built in, each with the size of its file.
-    #[serde(rename = "formats")]
+    #[serde(rename = "formats", deserialize_with = "crate::objects::List::deserialize")]
     pub formats: Vec<models::DatabaseFormatSize>,
     /// The formats its free sample comes in, which the console has. Empty when there is no sample.
     #[serde(

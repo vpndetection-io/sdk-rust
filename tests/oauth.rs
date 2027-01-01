@@ -679,3 +679,20 @@ fn empty_values_are_left_out_or_refused() {
         assert!(!err.retryable(), "{err}");
     }
 }
+
+#[tokio::test]
+async fn device_authorization_refuses_an_array_of_the_right_values() {
+    let path = "/oauth/device_authorization";
+    let valid = r#"{"device_code":"code","user_code":"ABC","verification_uri":"https://example.com","verification_uri_complete":"https://example.com/go","expires_in":120,"interval":5}"#;
+    let stub = Stub::start([(path.to_owned(), Route::ok(valid))]).await;
+    let client = stub.client().build().expect("build");
+    client.oauth().device_authorization(CLIENT_ID).await.expect("device");
+
+    let array = r#"["code","ABC","https://example.com","https://example.com/go",120,5]"#;
+    let stub = Stub::start([(path.to_owned(), Route::ok(array))]).await;
+    let client = stub.client().retries(1).build().expect("build");
+    let err = client.oauth().device_authorization(CLIENT_ID).await.expect_err("an array");
+    assert_eq!(err.kind(), ErrorKind::ServerError);
+    assert_eq!(err.status(), Some(200));
+    assert_eq!(stub.count(), 2);
+}

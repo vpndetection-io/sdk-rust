@@ -1,7 +1,8 @@
-//! A `type: object` the spec gives no properties, read as a JSON object and
-//! nothing else.
+//! Read each object in an API answer from a JSON object. Serde can also
+//! deserialize a struct from an array, so `"vpn": []` used to read as the
+//! empty detail object a false flag serves.
 //!
-//! The generator types such a member `serde_json::Value`, which takes any JSON
+//! The generator types a member with no properties `serde_json::Value`, which takes any JSON
 //! at all, so through 5.9.4 a metadata `sample` row of `1`, `"x"`, `[]`, `true`
 //! or `null` came back as the answer. `scripts/generate.sh` points every such
 //! member of the generated models here; anything else is an answer this client
@@ -9,10 +10,74 @@
 //! The public type stays `serde_json::Value`, so each row is a `Value::Object`.
 
 use std::collections::HashMap;
+use std::fmt;
+use std::marker::PhantomData;
 
 use serde::Deserialize;
-use serde::de::Deserializer;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{DeserializeOwned, Deserializer, MapAccess, Visitor};
 use serde_json::{Map, Value};
+use serde_with::{As, DeserializeAs};
+
+/// Read a whole JSON response, including the check for trailing data.
+pub(crate) fn answer<T: DeserializeOwned>(body: &str) -> serde_json::Result<T> {
+    let mut reader = serde_json::Deserializer::from_str(body);
+    let result = object(&mut reader)?;
+    reader.end()?;
+    Ok(result)
+}
+
+/// Require a map before passing its entries to the model's own reader.
+pub(crate) fn object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    // A compact format can store a struct as a list of its fields. Models a
+    // caller wrote in such a format still need to read back.
+    if !deserializer.is_human_readable() {
+        return T::deserialize(deserializer);
+    }
+    deserializer.deserialize_map(ReadObject(PhantomData))
+}
+
+struct ReadObject<T>(PhantomData<T>);
+
+impl<'de, T: Deserialize<'de>> Visitor<'de> for ReadObject<T> {
+    type Value = T;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("an object")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+        T::deserialize(MapAccessDeserializer::new(map))
+    }
+}
+
+/// A lookup may omit a detail. When present it must be an object.
+pub(crate) fn optional_object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    object(deserializer).map(Some)
+}
+
+/// Apply the same check to each object in a list or a map of lists.
+pub(crate) struct Object;
+
+pub(crate) type List = As<Vec<Object>>;
+pub(crate) type Columns = As<HashMap<serde_with::Same, Vec<Object>>>;
+
+impl<'de, T: Deserialize<'de>> DeserializeAs<'de, T> for Object {
+    fn deserialize_as<D: Deserializer<'de>>(deserializer: D) -> Result<T, D::Error> {
+        object(deserializer)
+    }
+}
+
+/// The web detail is a list that a lookup can omit.
+pub(crate) fn optional_list<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<T>>, D::Error> {
+    List::deserialize(deserializer).map(Some)
+}
 
 /// An optional map of lists of objects: metadata's `sample`, its rows keyed by
 /// format. A missing one is `None`, by the attribute's `default`, and `null` is

@@ -181,7 +181,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "vpn",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub vpn: Option<Box<models::VpnDetail>>,
@@ -189,7 +189,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "hosting",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub hosting: Option<Box<models::ClassDetail>>,
@@ -197,7 +197,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "relay",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub relay: Option<Box<models::ClassDetail>>,
@@ -205,7 +205,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "tor",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub tor: Option<Box<models::ClassDetail>>,
@@ -213,7 +213,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "cdn",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub cdn: Option<Box<models::ClassDetail>>,
@@ -221,7 +221,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "bot",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub bot: Option<Box<models::BotDetail>>,
@@ -229,7 +229,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "resproxy",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub resproxy: Option<Box<models::ProxyDetail>>,
@@ -237,7 +237,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "dcproxy",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub dcproxy: Option<Box<models::ProxyDetail>>,
@@ -245,7 +245,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "mobproxy",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub mobproxy: Option<Box<models::ProxyDetail>>,
@@ -253,7 +253,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "ispproxy",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub ispproxy: Option<Box<models::IspproxyDetail>>,
@@ -261,7 +261,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "pubproxy",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub pubproxy: Option<Box<models::PubproxyDetail>>,
@@ -269,7 +269,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "carrier",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub carrier: Option<Box<models::CarrierDetail>>,
@@ -277,7 +277,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "satellite",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub satellite: Option<Box<models::SatelliteDetail>>,
@@ -285,7 +285,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "ssh",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub ssh: Option<Box<models::SshDetail>>,
@@ -293,7 +293,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "smtp",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub smtp: Option<Box<models::SmtpDetail>>,
@@ -301,7 +301,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "web",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_list",
         skip_serializing_if = "Option::is_none"
     )]
     pub web: Option<Vec<models::WebDetail>>,
@@ -309,7 +309,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "dns_resolver",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub dns_resolver: Option<Box<models::DnsResolverDetail>>,
@@ -317,28 +317,28 @@ pub struct LookupResponse {
     #[serde(
         rename = "bittorrent",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub bittorrent: Option<Box<models::BitTorrentDetail>>,
     #[serde(
         rename = "location",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub location: Option<Box<models::Location>>,
     #[serde(
         rename = "asn",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub asn: Option<Box<models::Asn>>,
     #[serde(
         rename = "company",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub company: Option<Box<models::Company>>,
@@ -353,7 +353,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "abuse",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub abuse: Option<Box<models::AbuseContact>>,
@@ -361,7 +361,7 @@ pub struct LookupResponse {
     #[serde(
         rename = "user_agent",
         default,
-        deserialize_with = "crate::held::not_null",
+        deserialize_with = "crate::objects::optional_object",
         skip_serializing_if = "Option::is_none"
     )]
     pub user_agent: Option<Box<models::UserAgentVerdict>>,

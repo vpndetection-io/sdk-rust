@@ -47,7 +47,7 @@ pub struct Database {
     #[serde(rename = "open")]
     pub open: bool,
     /// Every version of the family that is out, the oldest first. Its `id` is what the other database calls take.
-    #[serde(rename = "versions")]
+    #[serde(rename = "versions", deserialize_with = "crate::objects::List::deserialize")]
     pub versions: Vec<models::DatabaseVersion>,
 }
 

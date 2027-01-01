@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DownloadList {
-    #[serde(rename = "downloads")]
+    #[serde(rename = "downloads", deserialize_with = "crate::objects::List::deserialize")]
     pub downloads: Vec<models::Download>,
 }
 

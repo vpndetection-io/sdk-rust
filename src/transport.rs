@@ -303,7 +303,7 @@ async fn decode<T: DeserializeOwned>(response: reqwest::Response) -> Result<T, E
     }
     // A body that will not decode is a transport-level failure rather than
     // the API saying no, so it is retryable like any other malformed read.
-    serde_json::from_str(&body).map_err(|e| Error::Api {
+    crate::objects::answer(&body).map_err(|e| Error::Api {
         kind: ErrorKind::ServerError,
         message: format!("could not decode the response: {e}"),
         status,

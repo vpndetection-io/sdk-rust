@@ -32,7 +32,7 @@ pub struct DatabaseMetadata {
     #[serde(rename = "entries")]
     pub entries: i32,
     /// The columns of each format, keyed by `csvgz` and `mmdb`.
-    #[serde(rename = "schema")]
+    #[serde(rename = "schema", deserialize_with = "crate::objects::Columns::deserialize")]
     pub schema: std::collections::HashMap<String, Vec<models::DatabaseMetadataColumn>>,
     /// A few real rows of each format, keyed by `csvgz` and `mmdb`.
     #[serde(

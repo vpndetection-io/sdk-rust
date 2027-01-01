@@ -484,7 +484,7 @@ impl Client {
                     Err(err) => Err(unreadable_entry(&err)),
                 }
             } else if let Some(failed) = body.errors.remove(&ip) {
-                match serde_json::from_value::<BatchLookupError>(failed) {
+                match crate::objects::object::<_, BatchLookupError>(failed) {
                     Ok(failed) => Err(Error::from_entry(
                         u16::try_from(failed.status).unwrap_or(500),
                         &failed.error,

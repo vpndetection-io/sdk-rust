@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DatabaseList {
-    #[serde(rename = "databases")]
+    #[serde(rename = "databases", deserialize_with = "crate::objects::List::deserialize")]
     pub databases: Vec<models::Database>,
 }
 

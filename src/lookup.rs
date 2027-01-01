@@ -56,7 +56,7 @@ impl Served {
     }
 
     pub(crate) fn from_value(wire: serde_json::Value) -> Result<Self, serde_json::Error> {
-        serde_json::from_value(wire)
+        crate::objects::object(wire)
     }
 
     /// The answer, or [`Error::Capped`] carrying it when `cap_reached` is true.

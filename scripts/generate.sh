@@ -215,6 +215,22 @@ for model in database_metadata database_metadata_column database_version; do
     fi
 done
 
+# Serde also accepts an array of a struct's fields, so e.g. an empty
+# array in vpn looked like the empty object served when is_vpn is false.
+# Require JSON objects for each detail, checksum set, list row and column.
+perl -0777 -pi -e '
+    s/crate::held::not_null(", skip_serializing_if = "Option::is_none"\)\]\s+pub \w+: Option<Box<models::\w+>>,)/crate::objects::optional_object$1/g;
+    s/crate::held::not_null(", skip_serializing_if = "Option::is_none"\)\]\s+pub \w+: Option<Vec<models::WebDetail>>,)/crate::objects::optional_list$1/g;
+    s/(#\[serde\(rename = "\w+")(\)\]\s+pub \w+: Box<models::\w+>,)/$1, deserialize_with = "crate::objects::object"$2/g;
+    s/(#\[serde\(rename = "\w+")(\)\]\s+pub \w+: Vec<models::\w+>,)/$1, deserialize_with = "crate::objects::List::deserialize"$2/g;
+    s/(#\[serde\(rename = "\w+")(\)\]\s+pub \w+: std::collections::HashMap<String, Vec<models::DatabaseMetadataColumn>>,)/$1, deserialize_with = "crate::objects::Columns::deserialize"$2/g;
+    while (/(#\[serde\([^\]]*\)\])\s+pub \w+: ([^\n]*models::\w+[^\n]*),/g) {
+        my ($attr, $type) = ($1, $2);
+        next if $type eq "models::Standing" || $type eq "Option<Vec<models::DatabaseFormat>>";
+        die "$ARGV: teach this script to read $type as objects\n" unless $attr =~ /crate::objects::/;
+    }
+' src/generated/models/{lookup_response,database_checksums_response,database_list,database,database_version,database_metadata,download_list}.rs
+
 # A closed vocabulary in an ANSWER is the API's to extend, and an exhaustive
 # enum failed the whole call on a value it was not built with (5.14.0). Each
 # generated enum is opened: `#[non_exhaustive]`, no `Copy`, and a last variant,

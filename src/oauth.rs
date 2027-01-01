@@ -917,7 +917,7 @@ fn decode<T: DeserializeOwned>(answer: Answer) -> Result<T, OauthError> {
     if !(200..300).contains(&answer.status) {
         return Err(refusal(answer));
     }
-    serde_json::from_str(&answer.body).map_err(|e| {
+    crate::objects::answer(&answer.body).map_err(|e| {
         OauthError::Client(Error::Api {
             kind: ErrorKind::ServerError,
             message: format!("could not decode the response: {e}"),

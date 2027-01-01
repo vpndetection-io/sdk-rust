@@ -624,6 +624,10 @@ async fn a_batch_entry_it_cannot_read_fails_only_its_address() {
             format!(r#""results":{{{SERVED}}},"errors":{{"9.9.9.9":5}}"#),
         ),
         (
+            "an entry error written as an array of its members",
+            format!(r#""results":{{{SERVED}}},"errors":{{"9.9.9.9":[400,"x"]}}"#),
+        ),
+        (
             "an entry error without its status",
             format!(r#""results":{{{SERVED}}},"errors":{{"9.9.9.9":{{"error":"x"}}}}"#),
         ),
@@ -2371,4 +2375,152 @@ async fn a_page_on_the_download_link_is_an_outage_with_a_login_that_cannot_be_de
 
     let err = outcome.expect_err("a page");
     assert_eq!(err.kind(), ErrorKind::ServerError, "{err}");
+}
+
+/// Serde also reads a struct from an array, so an empty array in a lookup
+/// could look like the empty object served when a flag is false.
+#[tokio::test]
+async fn a_lookup_detail_served_as_an_array_is_a_retried_server_error() {
+    let mut cases = Vec::new();
+    for member in [
+        "vpn",
+        "hosting",
+        "relay",
+        "tor",
+        "cdn",
+        "bot",
+        "resproxy",
+        "dcproxy",
+        "mobproxy",
+        "ispproxy",
+        "pubproxy",
+        "carrier",
+        "satellite",
+        "ssh",
+        "smtp",
+        "dns_resolver",
+        "bittorrent",
+    ] {
+        cases.push((member, json!({}), json!([])));
+    }
+    cases.push((
+        "asn",
+        json!({"asn":9009,"name":"M247","domain":"example.com","type":"hosting",
+            "prefix":"146.70.116.0/24","country":"RO","rpki_status":"valid"}),
+        json!([9009, "M247", "example.com", "hosting", "146.70.116.0/24", "RO", "valid"]),
+    ));
+    cases.push((
+        "web",
+        json!([{"port":80,"tls_ok":false,"session_ok":true,"status_code":200,
+            "server":"","location":"","title":"","cert_subject_cn":"","cert_subject_o":"",
+            "cert_issuer_dn":"","cert_browser_trusted":false,"tls_version":"",
+            "first_seen":"2026-01-01","last_seen":"2026-01-02"}]),
+        json!([[
+            80,
+            false,
+            true,
+            200,
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            false,
+            "",
+            "2026-01-01",
+            "2026-01-02"
+        ]]),
+    ));
+
+    let mut accepted = Vec::new();
+    for (member, object, array) in cases {
+        let answer = |detail| json!({"ip":"8.8.8.8", (member):detail}).to_string();
+        let stub = Stub::start([("/8.8.8.8".to_owned(), Route::ok(answer(object)))]).await;
+        stub.client().retries(0).build().expect("build").lookup("8.8.8.8").await.expect(member);
+
+        let stub = Stub::start([("/8.8.8.8".to_owned(), Route::ok(answer(array)))]).await;
+        let client = stub.client().no_cache().retries(1).build().expect("build");
+        let Err(err) = client.lookup("8.8.8.8").await else {
+            accepted.push(member);
+            continue;
+        };
+        assert_eq!(err.kind(), ErrorKind::ServerError, "{member}: {err}");
+        assert_eq!(err.status(), Some(200), "{member}: {err}");
+        assert_eq!(stub.count(), 2, "{member}: an unreadable answer was not retried");
+    }
+    assert!(accepted.is_empty(), "arrays read as objects in {accepted:?}");
+}
+
+#[tokio::test]
+async fn an_array_cannot_stand_in_for_an_answer_or_one_of_its_objects() {
+    const LIST: &str = "/api/v1/database/list";
+    const CHECKSUM: &str = "/api/v1/database/checksum";
+    const METADATA: &str = "/api/v1/database/metadata";
+    const DOWNLOADS: &str = "/api/v1/database/downloads";
+    const ENTITLEMENT: &str = "/api/v1/entitlement";
+    let at = "2026-10-20T00:00:00Z";
+    let mut entitled: serde_json::Value = serde_json::from_str(ENTITLEMENT_BODY).unwrap();
+    let plan = &entitled["plan"];
+    entitled["plan"] = json!([plan["key"], plan["name"], plan["tier"]]);
+    let checksums = |value| json!({"id":"vpn_ip_v1","format":"mmdb","checksums":value}).to_string();
+    let columns = |value| {
+        json!({"id":"vpn_ip_v1","updated":"2026-10-20","entries":1,
+            "schema":{"csvgz":[value]}})
+        .to_string()
+    };
+    let cases = [
+        (LIST, family(at), "[[]]".to_owned()),
+        (
+            LIST,
+            family(at),
+            json!({"databases":[["vpn_ip","VPN IP","s","standard",at,
+            null,null,null,true,"licensed",false,[]]]})
+            .to_string(),
+        ),
+        (
+            CHECKSUM,
+            checksums(json!({"md5":"a","sha1":"b","sha256":"c","sha512":"d"})),
+            checksums(json!(["a", "b", "c", "d"])),
+        ),
+        (
+            METADATA,
+            columns(json!({"name":"ip","type":"string","description":"IP address"})),
+            columns(json!(["ip", "string", "IP address"])),
+        ),
+        (
+            DOWNLOADS,
+            attempt(at),
+            json!({"downloads":[["vpn_ip_v1","csvgz","ok",false,true,
+            1,302,null,null,null,at]]})
+            .to_string(),
+        ),
+        (ENTITLEMENT, ENTITLEMENT_BODY.to_owned(), entitled.to_string()),
+    ];
+    let mut accepted = Vec::new();
+    for (path, control, array) in cases {
+        for (body, valid) in [(control, true), (array, false)] {
+            let stub = Stub::start([(path.to_owned(), Route::ok(body))]).await;
+            let client = stub.client().api_key("key").retries(1).build().expect("build");
+            let result = match path {
+                LIST => client.database().list().await.map(drop),
+                CHECKSUM => {
+                    client.database().checksums("vpn_ip_v1", DatabaseFormat::Mmdb).await.map(drop)
+                }
+                METADATA => client.database().metadata("vpn_ip_v1").await.map(drop),
+                DOWNLOADS => client.database().downloads(None).await.map(drop),
+                _ => client.my_entitlement().await.map(drop),
+            };
+            if valid {
+                result.expect(path);
+            } else if let Err(err) = result {
+                assert_eq!(err.kind(), ErrorKind::ServerError, "{path}: {err}");
+                assert_eq!(err.status(), Some(200), "{path}: {err}");
+                assert_eq!(stub.count(), 2, "{path}: no retry");
+            } else {
+                accepted.push(path);
+            }
+        }
+    }
+    assert!(accepted.is_empty(), "arrays read as objects in {accepted:?}");
 }

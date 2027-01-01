@@ -19,7 +19,7 @@ pub struct DatabaseChecksumsResponse {
     /// The format you asked about.
     #[serde(rename = "format")]
     pub format: String,
-    #[serde(rename = "checksums")]
+    #[serde(rename = "checksums", deserialize_with = "crate::objects::object")]
     pub checksums: Box<models::DbChecksums>,
 }
 

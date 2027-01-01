@@ -1,9 +1,7 @@
 //! What an API key is entitled to, and how much of it has been used.
 //!
-//! Hand-written rather than generated. The entitlement schemas carry `format: uuid`
-//! fields, which the generator emits as `uuid::Uuid` - a fourth runtime
-//! dependency for two opaque identifiers a client only ever passes through. See
-//! the model allowlist in `scripts/generate.sh` for the same reasoning.
+//! The generated entitlement models use `uuid::Uuid`. These public types keep
+//! the two IDs as strings so a caller can pass them through unchanged.
 
 use serde::{Deserialize, Serialize};
 
@@ -15,8 +13,11 @@ use serde::{Deserialize, Serialize};
 pub struct Entitlement {
     /// The organization the key belongs to.
     pub org_id: String,
+    #[serde(deserialize_with = "crate::objects::object")]
     pub apikey: EntitlementApikey,
+    #[serde(deserialize_with = "crate::objects::object")]
     pub plan: EntitlementPlan,
+    #[serde(deserialize_with = "crate::objects::object")]
     pub usage: EntitlementUsage,
 }
 
