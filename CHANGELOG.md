@@ -2,6 +2,15 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff. Releases before 5.2.3 are described by their release commits.
 
+## 7.4.2 - 2027-01-01
+
+### Fixes
+
+- Reject an empty list of block conditions when building the middleware ([`0be545f`](https://github.com/vpndetection-io/sdk-rust/commit/0be545ff61f920f8b0e45f4db5d99a2a127c16f6))
+- Stop polling when the next wait reaches the device code deadline ([`9154493`](https://github.com/vpndetection-io/sdk-rust/commit/9154493dedefe12bdc5c646b1db5e28e6f9f7503))
+- Reject an array where an API answer calls for an object ([`51bca8d`](https://github.com/vpndetection-io/sdk-rust/commit/51bca8d50169cf080371d50fcef1372b0c398e93))
+- Recognize 11 more crawler signatures when allow_bots is on ([`ecd13fd`](https://github.com/vpndetection-io/sdk-rust/commit/ecd13fd61e228651c11bad1253b935c4d5ee3180))
+
 ## 7.4.1 - 2026-12-29
 
 ### Fixes
